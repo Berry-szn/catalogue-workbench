@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0rc3
+
+- Settings > Optional features: extras that most work does not need stay hidden unless ticked; the choice is kept
+  on the computer, not in a project. A Tools menu appears only while one of them is on.
+- The first optional feature, Tools > Directions: a rose diagram of back azimuths from the array check, per picker,
+  with events that pass the check and events it flagged shown apart. The mean direction is drawn only when the
+  Rayleigh test finds a preferred direction (p < 0.05); written to 05_catalogue/directions/.
+- Not added: choosing the "best-fitting" P at each station. On Bolshe-Bannye, of 15 wrong P picks (PhaseNet) and 55
+  (VolPick) in events matched to manual events, the picker had a correct P at that station for only 1 and 3: the
+  wrong pick is usually the only one. Removing it (Enforce the P limit, or the hypocentre check's Remove) is the fix.
+
 ## 1.0.0rc2
 
 - Margins per picker: a picker can have its own P and S minus P margins (Compare with manual picks offers "for

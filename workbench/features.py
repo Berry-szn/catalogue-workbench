@@ -1,0 +1,36 @@
+"""Optional features: hidden unless switched on in Settings > Optional features, remembered on this computer
+(features.json in the .catalogue_workbench folder of the home folder, or CATALOGUE_WORKBENCH_HOME)."""
+
+import json
+import os
+from pathlib import Path
+
+# key: (title, what it does and where it appears)
+FEATURES = {
+    "directions": ("Directions: a rose diagram of back azimuths",
+                   "Where the earthquakes beyond the array come from, per picker, from the array check's plane-wave fit. "
+                   "Adds Tools > Directions."),
+}
+
+
+def home():
+    root = os.environ.get("CATALOGUE_WORKBENCH_HOME")
+    return Path(root) if root else Path.home() / ".catalogue_workbench"
+
+
+def load():
+    try:
+        data = json.loads((home() / "features.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    return {k: bool(data.get(k, False)) for k in FEATURES}
+
+
+def save(state):
+    home().mkdir(parents=True, exist_ok=True)
+    (home() / "features.json").write_text(json.dumps({k: bool(state.get(k, False)) for k in FEATURES}, indent=1),
+                                          encoding="utf-8")
+
+
+def enabled(key):
+    return load().get(key, False)

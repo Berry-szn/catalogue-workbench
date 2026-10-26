@@ -120,6 +120,10 @@ class MainWindow(QMainWindow):
         m.addAction(self.act_bench)
         m.addSeparator()
         m.addAction(QAction("Quit", self, shortcut=QKeySequence.Quit, triggered=self.close))
+        sm = bar.addMenu("&Settings")
+        sm.addAction(QAction("Optional features...", self, triggered=self.edit_features))
+        self.tools_menu = bar.addMenu("&Tools")
+        self.apply_features()
         h = bar.addMenu("&Help")
         h.addAction(QAction("Help for this page", self, shortcut=QKeySequence.HelpContents,
                             triggered=lambda: self.show_help()))
@@ -887,6 +891,33 @@ class MainWindow(QMainWindow):
         self.walkthrough = Walkthrough(self)
         self.walkthrough.show()
         return self.walkthrough
+
+    def apply_features(self):
+        """Show the tools of the optional features that are switched on; no Tools menu when none is."""
+        from .. import features as FT
+        on = FT.load()
+        self.tools_menu.clear()
+        if on.get("directions"):
+            self.tools_menu.addAction(QAction("Directions (rose diagram)...", self, triggered=self.open_directions))
+        self.tools_menu.menuAction().setVisible(bool(self.tools_menu.actions()))
+
+    def edit_features(self):
+        from .. import features as FT
+        from .features_dialog import FeaturesDialog
+        dlg = FeaturesDialog(self)
+        if dlg.exec():
+            FT.save(dlg.chosen())
+            self.apply_features()
+        return dlg
+
+    def open_directions(self):
+        from .directions_dialog import DirectionsDialog
+        if self.project is None:
+            QMessageBox.information(self, "No project", "Open a project first.")
+            return None
+        self.directions_dialog = DirectionsDialog(self)
+        self.directions_dialog.show()
+        return self.directions_dialog
 
     def show_weights(self):
         from ..picking import weights_folder
