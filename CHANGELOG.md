@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0rc4
+
+- Optional feature, Apply station terms: the Events page gains a Station terms box for a station_terms.csv from a
+  calibration run (command line: --station-terms). Only significant terms are applied; grouping and every check use
+  the corrected times, and the catalogue files keep the observed times. When the feature is switched off nothing is
+  applied, whatever was chosen before. The run card states the file, the number of terms and the largest.
+- Optional feature, Exports for NonLinLoc and HypoDD (Tools > Export): NLLOC_OBS for every event, with Gaussian
+  pick errors from each picker's own margins; HypoDD phase.dat and station.dat for the events the hypocentre check
+  located, from that origin and without the picks it removed, with a table of HypoDD ids against event ids.
+
 ## 1.0.0rc3
 
 - Settings > Optional features: extras that most work does not need stay hidden unless ticked; the choice is kept

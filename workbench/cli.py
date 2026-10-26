@@ -55,6 +55,8 @@ def _settings(args):
     if getattr(args, "margins", None):
         s.e_p, s.e_sp = args.margins
         s.margin_source = "given on the command line"
+    if getattr(args, "station_terms", None):
+        s.station_terms_file = args.station_terms
     if getattr(args, "classes", None):
         cls = []
         for part in args.classes.split(","):
@@ -164,6 +166,7 @@ def build_parser():
     q.add_argument("--min-picks", type=int)
     q.add_argument("--min-s", type=int)
     q.add_argument("--classes", help="for example local=2.5,intermediate=10,regional")
+    q.add_argument("--station-terms", help="station_terms.csv from `calibrate`: correct picks by significant terms")
     q.set_defaults(func=cmd_events)
     q = sub.add_parser("compare", help="score pickers against manual picks (DIMAS .ssd/.pks, .dat or CSV)")
     common(q)

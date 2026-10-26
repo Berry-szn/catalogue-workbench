@@ -176,6 +176,27 @@ class EventsPage(QWidget):
                            "Speeds from the shallowest layer of the velocity model (slowest P is set above). Margins "
                            "carried over from the Mutnovsky-Gorely comparison with manual picks, not measured here."))
         ll.addWidget(gbox)
+        # Optional feature: station terms. Hidden, and never applied, unless switched on.
+        self.terms_box = QGroupBox("Station terms (optional feature)")
+        tl = QFormLayout(self.terms_box)
+        trow = QHBoxLayout()
+        self.terms_path = QLineEdit()
+        self.terms_path.setReadOnly(True)
+        self.terms_path.setPlaceholderText("none: picks are used as observed")
+        tb = QPushButton("Choose...")
+        tb.clicked.connect(self._choose_terms)
+        tc = QPushButton("Clear")
+        tc.clicked.connect(lambda: self._set_terms(""))
+        for w in (self.terms_path, tb, tc):
+            trow.addWidget(w)
+        tw = QWidget()
+        trow.setContentsMargins(0, 0, 0, 0)
+        tw.setLayout(trow)
+        tl.addRow("station_terms.csv", tw)
+        tl.addRow("", hint("From Project > Station terms and velocity model. Only significant terms are applied; grouping "
+                           "and the checks use corrected times, the catalogue files keep the observed times."))
+        ll.addWidget(self.terms_box)
+        self.apply_features()
         self.blocks = QCheckBox("Also write the blocks version of each file (a blank row between events)")
         ll.addWidget(self.blocks)
         cbox = QGroupBox("Are they more than chance?")
@@ -329,9 +350,37 @@ class EventsPage(QWidget):
 
     def resolved(self):
         """The settings with every value derived from the geometry and the model, and the lines saying how."""
+        from .. import features as FT
         from ..derive import resolve
         model, name = self.current_model()
-        return resolve(self.settings, model, name, self.coords or None, self._picked_stations())
+        s = self.settings
+        if s.station_terms_file and not FT.enabled("station_terms"):
+            s = type(s).from_json(s.to_json())        # switched off: never applied, whatever was chosen before
+            s.station_terms_file = ""
+        return resolve(s, model, name, self.coords or None, self._picked_stations())
+
+    def apply_features(self):
+        from .. import features as FT
+        self.terms_box.setVisible(FT.enabled("station_terms"))
+
+    def _choose_terms(self):
+        path, _ = QFileDialog.getOpenFileName(self, "station_terms.csv", "", "CSV (*.csv)")
+        if path:
+            self._set_terms(path)
+
+    def _set_terms(self, path):
+        if path:
+            from ..associate import load_station_terms
+            try:
+                load_station_terms(path)
+            except Exception as exc:
+                QMessageBox.warning(self, "Not a station terms file", f"{exc}")
+                return
+        self.settings.station_terms_file = path
+        self.terms_path.setText(path)
+        if self.project is not None:
+            self.project.settings["events"] = self.settings.to_json()
+            self.project.save()
 
     def _show_geometry(self):
         if self.project is None:
@@ -438,6 +487,7 @@ class EventsPage(QWidget):
         self.sp_test.setChecked(s.sp_pair_test)
         self.sp_mode.setCurrentIndex(max(self.sp_mode.findData(s.sp_limit), 0))
         self._show_picker_margins()
+        self.terms_path.setText(getattr(s, "station_terms_file", "") or "")
         self.arr_min.setValue(s.array_min_stations)
         self.arr_conf.setValue(s.array_confidence)
         self.arr_ratio.setValue(s.array_curvature_ratio)

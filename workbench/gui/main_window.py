@@ -899,7 +899,11 @@ class MainWindow(QMainWindow):
         self.tools_menu.clear()
         if on.get("directions"):
             self.tools_menu.addAction(QAction("Directions (rose diagram)...", self, triggered=self.open_directions))
+        if on.get("exports"):
+            self.tools_menu.addAction(QAction("Export for NonLinLoc and HypoDD...", self, triggered=self.export_locators))
         self.tools_menu.menuAction().setVisible(bool(self.tools_menu.actions()))
+        if hasattr(self, "events_page"):
+            self.events_page.apply_features()
 
     def edit_features(self):
         from .. import features as FT
@@ -909,6 +913,31 @@ class MainWindow(QMainWindow):
             FT.save(dlg.chosen())
             self.apply_features()
         return dlg
+
+    def export_locators(self):
+        """Every picker's checked catalogue, exported; the pick errors from each picker's own margins."""
+        from ..associate import settings_for
+        from ..exports import export
+        from ..hypocentre import pick_sigmas
+        if self.project is None:
+            QMessageBox.information(self, "No project", "Open a project first.")
+            return None
+        cat = self.project.dir / "05_catalogue"
+        pickers = sorted(p.name for p in (cat / "catalogues").glob("*") if p.is_dir()) if (cat / "catalogues").exists() else []
+        if not pickers:
+            QMessageBox.information(self, "No catalogue", "Build the events first.")
+            return None
+        ev = self.events_page
+        s, _ = ev.resolved()
+        model = ev.current_model()[0]
+        done = []
+        for p in pickers:
+            sp = settings_for(s, p, dict(ev.coords), model)[0]
+            done.append(export(str(cat), p, dict(ev.coords), *pick_sigmas(sp.e_p, sp.e_sp)))
+        QMessageBox.information(self, "Exported", "\n".join(
+            f"{d['picker']}: NonLinLoc {d['events_nonlinloc']} events; HypoDD {d['events_hypodd']} located events"
+            for d in done) + f"\n\nIn {cat / 'exports'}")
+        return done
 
     def open_directions(self):
         from .directions_dialog import DirectionsDialog

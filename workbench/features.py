@@ -10,6 +10,13 @@ FEATURES = {
     "directions": ("Directions: a rose diagram of back azimuths",
                    "Where the earthquakes beyond the array come from, per picker, from the array check's plane-wave fit. "
                    "Adds Tools > Directions."),
+    "station_terms": ("Apply station terms",
+                      "Correct each pick by its station's significant term from a Station terms and velocity model run "
+                      "before grouping and checking; the catalogue files keep the observed times. Adds a Station terms "
+                      "box to the Events page."),
+    "exports": ("Exports for NonLinLoc and HypoDD",
+                "A picker's catalogue in NonLinLoc's NLLOC_OBS format (pick errors from the margins), and HypoDD's "
+                "phase.dat and station.dat for events the hypocentre check located. Adds Tools > Export."),
 }
 
 

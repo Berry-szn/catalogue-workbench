@@ -91,6 +91,7 @@ class AssocSettings:
     wadati_k_margin: float = 0.0        # widens the model's Vp/Vs range either side; 0 by default
     hypo_filter: str = "flag"           # flag: report the hypocentre check; remove: drop events no single source fits
     picker_margins: dict = field(default_factory=dict)   # {picker: [e_P, e_SP, source]}: margins for one picker
+    station_terms_file: str = ""        # station_terms.csv from a calibration run; empty: no correction
     hypo_confidence: float = 0.99       # the hypocentre test's confidence level, a stated choice
 
     @classmethod
@@ -242,6 +243,14 @@ def _inconsistent_s(sp_of, dist, k_sp, e_sp):
         drop.append(worst)
         del sp_of[worst]
     return set(drop)
+
+
+def load_station_terms(path):
+    """{(station, phase): term in s} for the significant terms of a station_terms.csv (a stated choice: a term that
+    does not differ from zero is not applied)."""
+    t = pd.read_csv(path)
+    t = t[t["significant"].astype(str).str.lower().isin(["true", "1"])]
+    return {(str(r.station), str(r.phase)): float(r.term_s) for r in t.itertuples(index=False)}
 
 
 def settings_for(s, picker, coords=None, vmodel=None, stations=None):
@@ -598,6 +607,19 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
     say = (lambda text: progress(text)) if progress else (lambda text: None)
     df = load_picks(picks_path)
     df["_row"] = np.arange(len(df))
+    # Station terms: grouping and every check use the corrected times; the catalogue keeps the observed times.
+    terms = load_station_terms(s.station_terms_file) if getattr(s, "station_terms_file", "") else {}
+    observed = df["epoch"].to_numpy().copy()
+    dfc = df
+    if terms:
+        dfc = df.copy()
+        dfc["epoch"] = df["epoch"] - [terms.get((a, b), 0.0) for a, b in zip(df["station"], df["phase"])]
+        big = max(terms.items(), key=lambda kv: abs(kv[1]))
+        inputs = dict(inputs or {})
+        inputs["derived"] = list(inputs.get("derived", [])) + [
+            f"Station terms applied from {s.station_terms_file}: {len(terms)} significant terms, the largest "
+            f"{big[1]:+.3f} s ({big[0][0]} {big[0][1]}); grouping and the checks use corrected times, the catalogue "
+            f"files the observed times."]
     tiers, raw, summaries = [], {}, []
     dist = {}
     if coords:
@@ -627,6 +649,7 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
         if s.pickers and model not in s.pickers:
             continue
         mdf = df[df["model"] == model]
+        mdfc = dfc[dfc["model"] == model]
         sp, plines = settings_for(s, model, coords, vmodel, set(df["station"]))
         gp, hp = g, hctx
         if plines is not None:                           # this picker has its own margins
@@ -637,13 +660,17 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
             hp = _hypo.setup(coords, sp, vmodel or _REF) if coords else None
         say(f"Associating {model}: {len(mdf):,} picks")
         unused = {}
-        ev = assign_ids(associate(mdf, sp, progress=lambda v, m=model: say(f"Associating {m}: {v[0]:,} of {v[1]:,} P picks"),
+        ev = assign_ids(associate(mdfc, sp, progress=lambda v, m=model: say(f"Associating {m}: {v[0]:,} of {v[1]:,} P picks"),
                                   coords=coords, account=unused))
         if hp is not None:
             say(f"Fitting one hypocentre to each {model} event")
             ev = _hypo.fit_events(ev, hp, sp)
             if sp.hypo_filter == "remove":
                 ev = assign_ids(_hypo.apply_filter(ev, sp, unused))
+        if terms:                                        # back to the observed times for every file written
+            for e in ev:
+                e["_picks"] = [(a, b, float(observed[r]), c) for (a, b, _t, c), r in zip(e["_picks"], e["_rows"])]
+                e["origin"] = min(t for _, _, t, _ in e["_picks"])
         if catalogue_dir:
             say(f"Writing the {model} catalogue")
             summaries.append(CO.write_picker(str(catalogue_dir), model, ev, mdf, unused, dist, gp, h, sp.km_per_s,
