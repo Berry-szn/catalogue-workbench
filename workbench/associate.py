@@ -90,6 +90,7 @@ class AssocSettings:
     wadati_confidence: float = 0.99     # the Wadati scatter test's confidence level, a stated choice
     wadati_k_margin: float = 0.0        # widens the model's Vp/Vs range either side; 0 by default
     hypo_filter: str = "flag"           # flag: report the hypocentre check; remove: drop events no single source fits
+    picker_margins: dict = field(default_factory=dict)   # {picker: [e_P, e_SP, source]}: margins for one picker
     hypo_confidence: float = 0.99       # the hypocentre test's confidence level, a stated choice
 
     @classmethod
@@ -241,6 +242,20 @@ def _inconsistent_s(sp_of, dist, k_sp, e_sp):
         drop.append(worst)
         del sp_of[worst]
     return set(drop)
+
+
+def settings_for(s, picker, coords=None, vmodel=None, stations=None):
+    """The settings one picker runs with. With its own margins (picker_margins), every limit that depends on them
+    (the window, the S search, the pair limits) is derived again from the user's settings with those margins;
+    otherwise s itself. Returns (settings, derived lines or None)."""
+    pm = (getattr(s, "picker_margins", None) or {}).get(picker)
+    if not pm:
+        return s, None
+    from .derive import resolve
+    base = AssocSettings.from_json((getattr(s, "_unresolved", None) or s).to_json())
+    base.e_p, base.e_sp = float(pm[0]), float(pm[1])
+    base.margin_source = str(pm[2]) if len(pm) > 2 and pm[2] else f"set for {picker}"
+    return resolve(base, vmodel, getattr(s, "_model_name", ""), coords, stations)
 
 
 def ensure_resolved(s, coords=None):
@@ -605,28 +620,37 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
          "min_p_conf": s.hq_min_p_conf, "geometric": s.hq_geometric}
     from . import hypocentre as _hypo
     hctx = _hypo.setup(coords, s, vmodel or _REF) if coords else None
+    per_picker = {}
     for model in sorted(df["model"].unique()):
         if stop and stop.is_set():
             break
         if s.pickers and model not in s.pickers:
             continue
         mdf = df[df["model"] == model]
+        sp, plines = settings_for(s, model, coords, vmodel, set(df["station"]))
+        gp, hp = g, hctx
+        if plines is not None:                           # this picker has its own margins
+            per_picker[model] = (sp, plines)
+            gp = dict(g, e_p=sp.e_p, e_sp=sp.e_sp, settings=sp, margin_source=sp.margin_source)
+            if "aperture" in g:
+                gp["near_km"] = g["aperture"] ** 2 / (8.0 * sp.vp_rep * sp.e_p)
+            hp = _hypo.setup(coords, sp, vmodel or _REF) if coords else None
         say(f"Associating {model}: {len(mdf):,} picks")
         unused = {}
-        ev = assign_ids(associate(mdf, s, progress=lambda v, m=model: say(f"Associating {m}: {v[0]:,} of {v[1]:,} P picks"),
+        ev = assign_ids(associate(mdf, sp, progress=lambda v, m=model: say(f"Associating {m}: {v[0]:,} of {v[1]:,} P picks"),
                                   coords=coords, account=unused))
-        if hctx is not None:
+        if hp is not None:
             say(f"Fitting one hypocentre to each {model} event")
-            ev = _hypo.fit_events(ev, hctx, s)
-            if s.hypo_filter == "remove":
-                ev = assign_ids(_hypo.apply_filter(ev, s, unused))
+            ev = _hypo.fit_events(ev, hp, sp)
+            if sp.hypo_filter == "remove":
+                ev = assign_ids(_hypo.apply_filter(ev, sp, unused))
         if catalogue_dir:
             say(f"Writing the {model} catalogue")
-            summaries.append(CO.write_picker(str(catalogue_dir), model, ev, mdf, unused, dist, g, h, s.km_per_s,
-                                             blocks=s.blocks))
+            summaries.append(CO.write_picker(str(catalogue_dir), model, ev, mdf, unused, dist, gp, h, sp.km_per_s,
+                                             blocks=sp.blocks))
         raw[model] = ev
-        tiers.append(write_tier(ev, f"{model}_RAW", out_dir, s))
-        tiers.append(write_tier(hq(ev, s), f"{model}_HQ", out_dir, s))
+        tiers.append(write_tier(ev, f"{model}_RAW", out_dir, sp))
+        tiers.append(write_tier(hq(ev, sp), f"{model}_HQ", out_dir, sp))
     eqt = next((m for m in raw if m.startswith("EQT")), None)
     pnt = next((m for m in raw if m.startswith("PhaseNet")), None)
     if eqt and pnt and not (stop and stop.is_set()):
@@ -643,6 +667,7 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
     if catalogue_dir:
         from . import __version__
         CO.write_stations(str(catalogue_dir), stations_df)
-        CO.write_readme(str(catalogue_dir), {"picks": picks_path, **(inputs or {})}, s, g, h, summaries,
+        extra = {"per_picker": [(m, ps.e_p, ps.e_sp, ps.margin_source, pl) for m, (ps, pl) in per_picker.items()]}
+        CO.write_readme(str(catalogue_dir), {"picks": picks_path, **(inputs or {}), **extra}, s, g, h, summaries,
                         {"workbench": __version__})
     return tiers

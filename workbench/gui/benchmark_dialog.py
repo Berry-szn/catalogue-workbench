@@ -61,12 +61,16 @@ class BenchmarkDialog(QDialog):
         self.margin_kind = QComboBox()
         self.margin_kind.addItem("empirical 95th percentile of pair differences", "empirical")
         self.margin_kind.addItem("Gaussian, 1.96 x sqrt 2 x robust sigma", "gaussian")
+        self.apply_to = QComboBox()
+        self.apply_to.addItem("for this picker only", "picker")
+        self.apply_to.addItem("for every picker", "all")
         self.use_btn = QPushButton("Use these measured margins...")
         self.use_btn.setEnabled(False)
         self.use_btn.clicked.connect(self.use_margins)
         row.addWidget(QLabel("Margins of"))
         row.addWidget(self.margin_of)
         row.addWidget(self.margin_kind, 1)
+        row.addWidget(self.apply_to)
         row.addWidget(self.use_btn)
         lay.addLayout(row)
         self._pickers()
@@ -158,16 +162,25 @@ class BenchmarkDialog(QDialog):
         source = (f"measured from {self.manual_events} manual events for {m}, {kind} "
                   f"({'95th percentile of the difference between two stations' if kind == 'empirical' else '1.96 x sqrt 2 x robust sigma'}), "
                   f"picks matched within {mg['tolerance_s']:g} s, {datetime.now():%Y-%m-%d}")
+        only = self.apply_to.currentData() == "picker"
         ans = QMessageBox.question(
             self, "Use the measured margins?",
-            f"P margin: {ev.e_p.value():.2f} s now, {e_p:.2f} s measured.\nS minus P margin: {ev.e_sp.value():.2f} s now, "
-            f"{e_sp:.2f} s measured.\n\nSource: {source}.\n\nEvery limit is derived again from these; build the events "
-            f"again to apply them.", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            f"{'For ' + m + ' only' if only else 'For every picker'}:\nP margin: {ev.e_p.value():.2f} s now, {e_p:.2f} s "
+            f"measured.\nS minus P margin: {ev.e_sp.value():.2f} s now, {e_sp:.2f} s measured.\n\nSource: {source}.\n\n"
+            f"Every limit is derived again from these; build the events again to apply them.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if ans != QMessageBox.Yes:
             return
-        ev.e_p.setValue(float(e_p))
-        ev.e_sp.setValue(float(e_sp))
-        ev.settings.margin_source = source
+        if only:
+            pm = dict(getattr(ev.settings, "picker_margins", None) or {})
+            pm[m] = [float(e_p), float(e_sp), source]
+            ev.settings.picker_margins = pm
+        else:
+            ev.e_p.setValue(float(e_p))
+            ev.e_sp.setValue(float(e_sp))
+            ev.settings.margin_source = source
         self.main.project.settings["events"] = ev.settings.to_json()
         self.main.project.save()
-        self.status.setText(f"Margins set: P {e_p:.2f} s, S minus P {e_sp:.2f} s. Build the events again to apply them.")
+        ev._show_picker_margins()
+        self.status.setText(f"Margins set {'for ' + m if only else 'for every picker'}: P {e_p:.2f} s, S minus P "
+                            f"{e_sp:.2f} s. Build the events again to apply them.")

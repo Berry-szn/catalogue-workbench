@@ -5,7 +5,7 @@ workbench groups them into earthquakes using limits derived from your own statio
 checks the result, measures it against manual picks, and writes catalogues for READ_autopick, LOTOS and other tools.
 Built for local and volcanic networks, and kept free of numbers tuned to any one network.
 
-Version 1.0.0rc1. Licence: GPL-3.0-or-later.
+Version 1.0.0rc2. Licence: GPL-3.0-or-later.
 
 ## What it does
 
@@ -46,7 +46,8 @@ document attached to each release.
 
 **Windows app.** Download `CatalogueWorkbench-windows.zip` from the release, unzip, and run
 `CatalogueWorkbench.exe`. The first start on a new computer can take a few minutes while Windows Defender checks
-the files; later starts are quicker. The first use of each picker downloads its weights, which needs internet.
+the files; later starts are quicker. The first use of each picker downloads its weights, which needs internet; for a
+computer without internet, see Help > Picker weights.
 
 **With pip** (Python 3.10 or later):
 
@@ -87,8 +88,9 @@ See `CITATION.cff`. Please cite the software and the pickers you use (the SeisBe
 
 ## Licence
 
-GPL-3.0-or-later; see `LICENSE`. The Windows app bundles SeisBench, PyTorch, ObsPy, PySide6, Pyrocko and PyOcto under
-their own licences.
+GPL-3.0-or-later; see `LICENSE`. The Windows app bundles other packages under their own licences, all compatible
+with it: SeisBench (GPL-3.0), Pyrocko (GPL-3.0-or-later), PySide6 (LGPL-3.0 or GPL), ObsPy (LGPL-3.0), PyOcto (MIT),
+PyTorch (Apache-2.0), and NumPy, pandas, SciPy, matplotlib, openpyxl and psutil (BSD, MIT or PSF-style).
 
 ## Contact
 

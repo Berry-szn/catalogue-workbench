@@ -178,6 +178,15 @@ def threshold_sweep(picks, start=0.3, stop=0.95, step=0.05):
 
 # ---------------------------------------------------------------- device and models
 
+def weights_folder():
+    """Where SeisBench keeps the picker weights it has downloaded: SEISBENCH_CACHE_ROOT when set, else .seisbench
+    in the home folder. Copying this folder to the same place on another computer lets it pick offline."""
+    import os
+    from pathlib import Path
+    root = os.environ.get("SEISBENCH_CACHE_ROOT")
+    return Path(root) if root else Path.home() / ".seisbench"
+
+
 def device_info():
     try:
         import torch

@@ -139,6 +139,11 @@ class EventsPage(QWidget):
         self.e_sp = dspin(0, 10, 1.51, 0.01, 2, " s")
         gl.addRow("Margin, P limit", self.e_p)
         gl.addRow("Margin, S minus P limit", self.e_sp)
+        self.pm_label = hint("")
+        self.pm_clear = QPushButton("Use these margins for every picker")
+        self.pm_clear.clicked.connect(self._clear_picker_margins)
+        gl.addRow("", self.pm_label)
+        gl.addRow("", self.pm_clear)
         self.arr_min = ispin(4, 50, 4)
         self.arr_conf = dspin(0.5, 0.999, 0.99, 0.01, 3)
         self.arr_ratio = dspin(0.01, 1.0, 0.125, 0.005, 3)
@@ -229,6 +234,8 @@ class EventsPage(QWidget):
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
+        self.checks_text = QLabel("")
+        self.checks_text.setWordWrap(True)
         self.summary = QLabel("No events built yet.")
         f = self.summary.font()
         f.setPointSizeF(f.pointSizeF() * 1.2)
@@ -236,6 +243,7 @@ class EventsPage(QWidget):
         self.summary.setFont(f)
         self.summary.setWordWrap(True)
         rl.addWidget(self.summary)
+        rl.addWidget(self.checks_text)
         self.table = QTableWidget()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -429,6 +437,7 @@ class EventsPage(QWidget):
         self.blocks.setChecked(s.blocks)
         self.sp_test.setChecked(s.sp_pair_test)
         self.sp_mode.setCurrentIndex(max(self.sp_mode.findData(s.sp_limit), 0))
+        self._show_picker_margins()
         self.arr_min.setValue(s.array_min_stations)
         self.arr_conf.setValue(s.array_confidence)
         self.arr_ratio.setValue(s.array_curvature_ratio)
@@ -562,9 +571,13 @@ class EventsPage(QWidget):
         path, model = self.source.currentData(), self.chance_model.currentData()
         s, coords = self.resolved()[0], dict(self.coords)
 
+        model_table = self.current_model()[0]
+
         def job(progress, stop):
+            from ..associate import settings_for
             df = load_picks(path)
-            return model, chance_test(df[df["model"] == model], s, coords=coords, progress=progress, stop=stop)
+            sm = settings_for(s, model, coords, model_table, set(df["station"]))[0]
+            return model, chance_test(df[df["model"] == model], sm, coords=coords, progress=progress, stop=stop)
 
         worker = workers.TaskWorker(job)
         worker.progress.connect(self._on_progress)
@@ -703,7 +716,42 @@ class EventsPage(QWidget):
 
     # -------------------------------------------------------------- results
 
+    def _show_picker_margins(self):
+        pm = getattr(self.settings, "picker_margins", None) or {}
+        self.pm_label.setText("Own margins: " + "; ".join(f"{m} P {v[0]:g} s, S minus P {v[1]:g} s" for m, v in sorted(pm.items()))
+                              + ". The margins above are for the other pickers." if pm else "")
+        self.pm_label.setVisible(bool(pm))
+        self.pm_clear.setVisible(bool(pm))
+
+    def _clear_picker_margins(self):
+        self.settings.picker_margins = {}
+        self.project.settings["events"] = self.settings.to_json()
+        self.project.save()
+        self._show_picker_margins()
+
+    def _show_checks(self):
+        """One line per picker: what the checks on every event found, from the catalogue's summary.csv."""
+        path = self.project.dir / "05_catalogue" / "summary.csv" if self.project else None
+        if not path or not path.exists():
+            self.checks_text.setText("")
+            return
+        rows = []
+        for r in pd.read_csv(path).to_dict("records"):
+            bits = []
+            if r.get("hypo_tested_ALL") == r.get("hypo_tested_ALL"):
+                bits.append(f"hypocentre: {int(r['hypo_tested_ALL'])} tested, "
+                            f"{100 * (r.get('share_hypo_no_single_source_ALL') or 0):.0f} per cent fit no single source")
+            if r.get("wadati_judged_ALL") == r.get("wadati_judged_ALL"):
+                bits.append(f"Wadati: {int(r['wadati_judged_ALL'])} judged, "
+                            f"{100 * (r.get('share_wadati_inconsistent_ALL') or 0):.0f} per cent off the line")
+            if r.get("share_violating_P_ALL") == r.get("share_violating_P_ALL"):
+                bits.append(f"P limit broken by {100 * r['share_violating_P_ALL']:.0f} per cent")
+            rows.append(f"<b>{r['picker']}</b>: " + "; ".join(bits))
+        self.checks_text.setText("Checks on every event (05_catalogue/summary.csv; each event's verdicts are in its "
+                                 "events file):<br>" + "<br>".join(rows))
+
     def show_results(self):
+        self._show_checks()
         path = self.project.dir / "03_events" / "tiers_summary.csv" if self.project else None
         if not path or not path.exists():
             self.summary.setText("No events built yet.")

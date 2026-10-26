@@ -193,12 +193,12 @@ def _pick_index(picks):
     return {k: (np.array([x[0] for x in sorted(v)]), np.array([x[1] for x in sorted(v)])) for k, v in by.items()}
 
 
-def compare_picks(manual, picks, window_s, tolerances=TOLERANCES):
+def compare_picks(manual, picks, window_s, tolerances=TOLERANCES, residual_window=None):
     """Pick-level scores and residuals for one picker. window_s: how far either side of a manual event's picks an
     automatic pick counts towards precision (the array's own event window)."""
     idx = _pick_index(picks)
     have = set(picks["station"])
-    wide = max(tolerances)
+    wide = max(residual_window or 0, max(tolerances))
     rows, scored = [], {t: {"tp": 0, "manual": 0, "auto": 0} for t in tolerances}
     no_data = 0
     for ev in manual:
@@ -277,6 +277,17 @@ def measured_margins(table, tol):
             "tolerance_s": tol}
 
 
+def margins_curve(table, step, top):
+    """The measured margins at every tolerance from step to top: where they stop growing, the matching no longer
+    cuts off the tail; where they keep growing, larger residuals are wrong picks being let in."""
+    rows = []
+    for tol in np.round(np.arange(step, top + step / 2, step), 3):
+        m = measured_margins(table, float(tol))
+        rows.append({"tolerance_s": float(tol), "e_p_empirical": m["e_p_empirical"], "e_sp_empirical": m["e_sp_empirical"],
+                     "P_pairs": m["P_pairs"], "SP_pairs": m["SP_pairs"]})
+    return pd.DataFrame(rows)
+
+
 def compare_events(manual, auto_events, tol):
     """Manual events found by the automatic catalogue: shared P picks at two or more stations within tol, one to one.
     Returns (table per manual event, counts)."""
@@ -351,11 +362,15 @@ def run_benchmark(out_dir, manual_paths, picks, s, coords, model, pickers=None, 
     picks = picks[(picks["epoch"] >= t0) & (picks["epoch"] <= t1)]
     ctx = H.setup(coords, s, model) if coords else None
     k_lo, k_hi = W.k_range(model)
-    results, all_scores, all_res, all_marg, all_ev = {}, [], [], [], []
+    results, all_scores, all_res, all_marg, all_ev, all_curves = {}, [], [], [], [], []
     for m in sorted(pickers or picks["model"].unique()):
         say(f"Comparing {m} with {len(manual)} manual events")
         pk = picks[picks["model"] == m]
-        table, scores = compare_picks(manual, pk, window, tolerances)
+        table, scores = compare_picks(manual, pk, window, tolerances, residual_window=2 * max(tolerances))
+        curve = margins_curve(table, min(tolerances), 2 * max(tolerances))
+        curve.insert(0, "picker", m)
+        all_curves.append(curve)
+        table = table.assign(residual_s=table["residual_s"].where(table["residual_s"].abs() <= max(tolerances)))
         resid = residual_summary(table)
         marg = measured_margins(table, max(tolerances))
         ev = assign_ids(associate(pk, s, coords=coords))
@@ -376,6 +391,7 @@ def run_benchmark(out_dir, manual_paths, picks, s, coords, model, pickers=None, 
     pd.concat([r["residuals"] for r in results.values()]).to_csv(out / "residual_summary.csv", index=False)
     pd.DataFrame(all_marg).to_csv(out / "measured_margins.csv", index=False)
     pd.concat(all_ev).to_csv(out / "events.csv", index=False)
+    pd.concat(all_curves).to_csv(out / "margins_by_tolerance.csv", index=False)
     from . import __version__
     files = []
     for p in ([manual_paths] if isinstance(manual_paths, str) else manual_paths):
@@ -411,6 +427,9 @@ def run_benchmark(out_dir, manual_paths, picks, s, coords, model, pickers=None, 
                   f"Manual events found: {r['events']['found']} of {r['events']['manual_events']}.", "",
                   f"Measured margins: P {mg['e_p_empirical']} s empirical ({mg['P_pairs']} pairs), "
                   f"{mg['e_p_gaussian']} s Gaussian; S minus P {mg['e_sp_empirical']} s empirical "
-                  f"({mg['SP_pairs']} pairs), {mg['e_sp_gaussian']} s Gaussian.", ""]
+                  f"({mg['SP_pairs']} pairs), {mg['e_sp_gaussian']} s Gaussian.", "",
+                  "Measured margins against the matching tolerance (margins_by_tolerance.csv): where they level off, "
+                  "the tail is complete; where they keep growing, wrong picks are being let in.", "",
+                  _md(pd.concat(all_curves).query("picker == @m").drop(columns="picker")), ""]
     (out / "README.md").write_text("\n".join(lines), encoding="utf-8")
     return results, manual, notes

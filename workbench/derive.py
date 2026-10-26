@@ -226,5 +226,7 @@ def resolve(s, model=None, name="", coords=None, stations=None):
                      f"chi-squared at {100 * float(getattr(s, 'hypo_confidence', 0.99)):.0f} per cent; "
                      + ("events no single source fits are removed." if mode == "remove" else "flag only."))
     r._model_table = model
+    r._model_name = name
+    r._unresolved = s
     r.resolved = True
     return r, lines

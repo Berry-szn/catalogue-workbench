@@ -104,7 +104,6 @@ def test_the_dialog_applies_the_model_only_when_chosen(tmp_path, monkeypatch):
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     from workbench.gui.main_window import MainWindow
-    from workbench.calibration import SearchRanges
     st = _ring(20.0, 8)
     co = coords_from(st)
     _write_located_csv(tmp_path / "located.csv", _manual_from(BASE, co, days=0.1))
@@ -116,9 +115,10 @@ def test_the_dialog_applies_the_model_only_when_chosen(tmp_path, monkeypatch):
     while win.busy():
         app.processEvents()
         time.sleep(0.02)
-    monkeypatch.setattr(CA, "SearchRanges", lambda: SearchRanges(top_factor=(0.95, 1.05, 0.05), vpvs=(1.69, 1.77, 0.04),
-                                                                 all_factor=(1.0, 1.0, 0.02), rounds=1))
     dlg = win.open_calibration()
+    dlg.r_top.setText("0.95, 1.05, 0.05")
+    dlg.r_k.setText("1.69, 1.77, 0.04")
+    dlg.r_all.setText("1.0, 1.0, 0.02")
     dlg.paths.setText(str(tmp_path / "located.csv"))
     dlg.start()
     while win.busy():

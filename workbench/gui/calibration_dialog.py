@@ -41,6 +41,14 @@ class CalibrationDialog(QDialog):
         self.picker = QComboBox()
         form.addRow("Picks, for the P-limit diagnosis", self.source)
         form.addRow("Picker", self.picker)
+        from ..calibration import SearchRanges
+        d = SearchRanges()
+        self.r_top = QLineEdit(", ".join(f"{v:g}" for v in d.top_factor))
+        self.r_k = QLineEdit(", ".join(f"{v:g}" for v in d.vpvs))
+        self.r_all = QLineEdit(", ".join(f"{v:g}" for v in d.all_factor))
+        form.addRow("Search: top layer x (from, to, step)", self.r_top)
+        form.addRow("Search: Vp/Vs (from, to, step)", self.r_k)
+        form.addRow("Search: all speeds x (from, to, step)", self.r_all)
         lay.addLayout(form)
         row = QHBoxLayout()
         self.run_btn = QPushButton("Measure")
@@ -82,11 +90,20 @@ class CalibrationDialog(QDialog):
         s, _ = ev.resolved()
         coords, (model, mname) = dict(ev.coords), ev.current_model()
         path, picker = self.source.currentData(), self.picker.currentData()
+        from ..calibration import SearchRanges
+        try:
+            trio = [tuple(float(x) for x in w.text().replace(";", ",").split(",")) for w in (self.r_top, self.r_k, self.r_all)]
+            assert all(len(t) == 3 and t[0] <= t[1] and t[2] > 0 for t in trio)
+        except (ValueError, AssertionError):
+            self.status.setText("Each search range is three numbers: from, to, step.")
+            return
+        ranges = SearchRanges(top_factor=trio[0], vpvs=trio[1], all_factor=trio[2])
         out = self.main.project.dir / "05_catalogue" / "calibration" / datetime.now().strftime("run_%Y%m%d_%H%M%S")
 
         def job(progress, stop):
             picks = load_picks(path) if (picker and path) else None
-            return run_calibration(out, paths, coords, s, model, mname, picks, picker, progress=progress), out, mname
+            return (run_calibration(out, paths, coords, s, model, mname, picks, picker, ranges=ranges, progress=progress),
+                    out, mname)
 
         worker = workers.TaskWorker(job)
         worker.progress.connect(lambda t: self.status.setText(str(t)))

@@ -108,7 +108,12 @@ def cmd_calibrate(args):
     st, co = _stations(args.stations)
     picks = load_picks(args.picks) if args.picks else None
     s, _ = resolve(_settings(args), model, name, co, set(picks["station"]) if picks is not None else None)
-    r = run_calibration(args.out, args.manual, co, s, model, name, picks, args.picker,
+    from .calibration import SearchRanges
+    d = SearchRanges()
+    trio = lambda text, default: tuple(float(x) for x in text.split(",")) if text else default
+    ranges = SearchRanges(top_factor=trio(args.top_range, d.top_factor), vpvs=trio(args.vpvs_range, d.vpvs),
+                          all_factor=trio(args.scale_range, d.all_factor), rounds=args.rounds)
+    r = run_calibration(args.out, args.manual, co, s, model, name, picks, args.picker, ranges=ranges,
                         progress=print if args.verbose else None)
     print(f"{r['used']} located events used, {len(r['left_out'])} left out; misfit per pick {r['misfit_model']:.4f} "
           f"with the model, {r['misfit_best']:.4f} with the best variant" + (" (at a range edge)" if r["edges"] else ""))
@@ -171,6 +176,10 @@ def build_parser():
     q.add_argument("--manual", nargs="+", required=True)
     q.add_argument("--picks", help="pick file, for the P-limit diagnosis")
     q.add_argument("--picker", help="picker in the pick file, for the P-limit diagnosis")
+    q.add_argument("--top-range", help="top-layer factor: from,to,step (default 0.6,1.2,0.05)")
+    q.add_argument("--vpvs-range", help="Vp/Vs: from,to,step (default 1.6,2.0,0.05)")
+    q.add_argument("--scale-range", help="all-speeds factor: from,to,step (default 0.9,1.1,0.02)")
+    q.add_argument("--rounds", type=int, default=2)
     q.set_defaults(func=cmd_calibrate)
     q = sub.add_parser("synthetic", help="synthetic picks with a known answer, for testing")
     common(q, picks=False)

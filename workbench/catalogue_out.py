@@ -266,6 +266,11 @@ def _sha_note(path):
         return ""
 
 
+def _ksp(g, s):
+    from .derive import sp_slowness
+    return sp_slowness(g["vs_min"], g["vp_min"], g["vp_max"], getattr(s, "sp_limit", "ratio"))
+
+
 def write_readme(root, inputs, s, g, h, summaries, versions):
     rows = pd.DataFrame(summaries)
     lines = ["# Catalogue run card", "",
@@ -290,13 +295,20 @@ def write_readme(root, inputs, s, g, h, summaries, versions):
              *[f"- {line}" for line in inputs.get("derived", [])], "",
              "## Geometric consistency", "",
              "For any pair of stations i, j at distance d (3D, with elevation): |tP_i - tP_j| <= d / Vp_min + e_P and "
-             "|SP_i - SP_j| <= d (1/Vs_min - 1/Vp_max) + e_SP.", "",
+             + ("|SP_i - SP_j| <= d (1/Vs_min + 1/Vp_min) + e_SP (any velocity structure)."
+                if getattr(s, "sp_limit", "ratio") == "strict" else
+                "|SP_i - SP_j| <= d (1/Vs_min - 1/Vp_max) + e_SP (exact for constant Vp/Vs)."), "",
              f"- Vp_min {g['vp_min']:g} km/s, Vs_min {g['vs_min']:g} km/s, Vp_max {g['vp_max']:g} km/s: {g['source']}",
              f"- e_P {g['e_p']:g} s and e_SP {g['e_sp']:g} s: {g['margin_source']}",
              "- Caveat: the normal assumption underestimates the tail. A mispick is not a small error but one of "
-             "seconds, so the margins cover ordinary timing scatter, not wrong picks. Against the physical S minus P "
-             "limit of a 42 km array (about 5.1 s plus the margin) there is room; on a smaller array there would be "
-             "less.",
+             "seconds, so the margins cover ordinary timing scatter, not wrong picks."
+             + (f" Across this array ({g['aperture']:.1f} km) the physical S minus P limit is "
+                f"{g['aperture'] * _ksp(g, s):.2f} s before the margin." if g.get("aperture") else ""),
+             *(["", "## Margins per picker", "",
+                "These pickers ran with their own margins; every limit that depends on them was derived again.", ""]
+               + [f"- {m}: e_P {ep:g} s, e_SP {esp:g} s ({src}). "
+                  + "; ".join(ln for ln in pl if ln.startswith(("Event window", "S search"))) for m, ep, esp, src, pl in
+                  inputs.get("per_picker", [])] if inputs.get("per_picker") else []),
              f"- S minus P limit while grouping: {'an S pick that breaks it is dropped, the event kept' if s.sp_pair_test else 'not applied'}",
              "", "## What the checks assume", "",
              "- P pair limit: holds for first arrivals, along paths inside the rock. It uses the model's slowest P; "

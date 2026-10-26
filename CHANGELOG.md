@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0rc2
+
+- Margins per picker: a picker can have its own P and S minus P margins (Compare with manual picks offers "for
+  this picker only", the default). Its window, S search, pair limits, hypocentre check and chance test are derived
+  again from them; the other pickers run exactly as before. The run card lists them.
+- Compare with manual picks: the measured margins against the matching tolerance, from the smallest tolerance to
+  twice the largest (margins_by_tolerance.csv and the report): where they level off the tail is complete; where they
+  keep growing, wrong picks are being let in.
+- Station terms and velocity model: the search ranges can be set in the dialog and on the command line
+  (--top-range, --vpvs-range, --scale-range, --rounds).
+- The Events page shows what the checks on every event found, per picker.
+- Help > Picker weights: where the weights are kept, and how to copy them to a computer without internet.
+- The run card states the S minus P formula in use, and the S minus P limit across this array; a sentence written
+  for one network (Mutnovsky) was removed.
+- README: the licences of the bundled packages, checked from their metadata.
+
 ## 1.0.0rc1
 
 - First release candidate. Command line (`catalogue-workbench`: events, compare, calibrate, synthetic, models, selftest) running the same engine as the window; installable with pip (extras: gui, pickers, locate).

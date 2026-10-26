@@ -182,8 +182,14 @@ def test_the_dialog_measures_and_applies_margins_only_when_chosen(tmp_path, monk
         app.processEvents()
     assert "Comparison with manual picks" in dlg.report.toPlainText() and dlg.use_btn.isEnabled()
     monkeypatch.setattr(QtWidgets.QMessageBox, "question", staticmethod(lambda *a, **k: QtWidgets.QMessageBox.Yes))
-    dlg.use_margins()
     mg = dlg.results["Synthetic"]["margins"]
+    shared = ev.e_p.value()
+    dlg.apply_to.setCurrentIndex(dlg.apply_to.findData("picker"))
+    dlg.use_margins()
+    assert ev.e_p.value() == shared, "for this picker only: the shared margin is left alone"
+    assert ev.settings.picker_margins["Synthetic"][0] == pytest.approx(mg["e_p_empirical"])
+    dlg.apply_to.setCurrentIndex(dlg.apply_to.findData("all"))
+    dlg.use_margins()
     assert ev.e_p.value() == pytest.approx(mg["e_p_empirical"], abs=0.01)
     assert ev.settings.margin_source.startswith("measured from") and "Synthetic" in ev.settings.margin_source
     assert win.project.settings["events"]["margin_source"].startswith("measured from")

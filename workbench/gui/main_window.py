@@ -128,6 +128,7 @@ class MainWindow(QMainWindow):
         self.act_selftest = QAction("Run the self-test", self, triggered=self.run_selftest)
         h.addAction(self.act_selftest)
         h.addAction(QAction("Show the log folder", self, triggered=self.reveal_logs))
+        h.addAction(QAction("Picker weights, for computers without internet...", self, triggered=self.show_weights))
         h.addSeparator()
         h.addAction(QAction("About Catalogue Workbench", self, triggered=self.show_about))
         self._project_actions(False)
@@ -886,6 +887,28 @@ class MainWindow(QMainWindow):
         self.walkthrough = Walkthrough(self)
         self.walkthrough.show()
         return self.walkthrough
+
+    def show_weights(self):
+        from ..picking import weights_folder
+        folder = weights_folder()
+        have = folder.exists() and any(folder.rglob("*.pt*"))
+        box = QMessageBox(self)
+        box.setWindowTitle("Picker weights")
+        box.setText(f"The pickers' weights are kept in\n{folder}\n\n"
+                    + ("Weights are present on this computer." if have else
+                       "No weights here yet: each picker downloads its weights the first time it is used, which needs "
+                       "internet.") +
+                    "\n\nFor a computer without internet: pick once with every picker you need on a computer that has "
+                    "internet, then copy this whole folder to the same place on the other computer (the .seisbench "
+                    "folder in its home folder), or point the SEISBENCH_CACHE_ROOT environment variable at the copy.")
+        open_btn = box.addButton("Open the folder", QMessageBox.ActionRole) if folder.exists() else None
+        box.addButton(QMessageBox.Close)
+        box.exec()
+        if open_btn is not None and box.clickedButton() is open_btn:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        return folder
 
     def show_about(self):
         from .help_page import AboutDialog
