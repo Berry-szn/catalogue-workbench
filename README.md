@@ -44,7 +44,7 @@ document attached to each release.
 
 ## Install
 
-**Windows app.** Download `CatalogueWorkbench-windows.zip` from the release, unzip, and run
+**Windows app.** Download `CatalogueWorkbench-VERSION-windows.zip` from the release, unzip, and run
 `CatalogueWorkbench.exe`. The first start on a new computer can take a few minutes while Windows Defender checks
 the files; later starts are quicker. The first use of each picker downloads its weights, which needs internet; for a
 computer without internet, see Help > Picker weights.

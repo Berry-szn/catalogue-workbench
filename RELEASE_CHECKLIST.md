@@ -32,7 +32,7 @@ These steps need your accounts and your decisions.
        git tag v1.0.0rc2
        git push origin v1.0.0rc2
 
-   The `windows-exe` workflow builds `CatalogueWorkbench-windows.zip`.
+   The `windows-exe` workflow builds `CatalogueWorkbench-VERSION-windows.zip`, with the version in its name.
 10. On GitHub, **Releases > Draft a new release** from the tag. Paste the 1.0.0rc2 and 1.0.0rc1 parts of `CHANGELOG.md`, and
     attach the Windows zip, the user manual, the quick guide and the method document (PDFs).
 11. Put the DOI from Zenodo into `CITATION.cff` and the README, commit and push.
