@@ -1,0 +1,324 @@
+"""Help, About and the first-run walkthrough, all inside the application."""
+
+import os
+import sys
+from datetime import datetime, timezone
+
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+                               QPushButton, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
+
+from .. import __version__
+
+T = "<table cellpadding='4' cellspacing='0' border='1' style='border-collapse:collapse'>"
+
+
+def _rows(rows):
+    head = "<tr><th align='left'>Setting</th><th align='left'>Default</th><th align='left'>Moving it</th></tr>"
+    return T + head + "".join(f"<tr><td>{a}</td><td>{b}</td><td>{c}</td></tr>" for a, b, c in rows) + "</table>"
+
+
+SECTIONS = [
+    ("overview", "What it does", """
+<p>Catalogue Workbench turns a folder of raw MiniSEED into an earthquake catalogue you can defend: it reads the
+data, flags what usually goes wrong before anything runs, picks P and S with machine-learning pickers, groups the
+picks into events, checks every event against the station geometry, and writes the catalogue in the format
+READ_autopick and LOTOS read. Locating is optional.</p>
+<p>Eight pages, in order: <b>Open</b>, <b>Prepare</b>, <b>Pick</b>, <b>Events</b>, <b>Agreement</b>,
+<b>Waveforms</b>, <b>Catalogue</b>, <b>Locate</b>. A <b>Continue</b> button at the top right moves on when a page has results.
+Press <b>F1</b> on any page for its section here.</p>
+<p>Nothing is ever written inside your data folder. Every choice is saved the moment you make it, and a project
+reopens exactly as you left it, even after a crash; finished work is never repeated.</p>"""),
+    ("start", "Starting a project", """
+<p>On the start page: <b>1.</b> choose the folder of MiniSEED; <b>2.</b> choose where results go (a folder
+beside the data is suggested); <b>3.</b> choose the station file (one found near the data is offered). Then
+<b>Create the project and read the headers</b>. Recent projects are listed on the right: one click reopens one.</p>
+<p>The first opening of large merged day files reads each file once, about as long as copying the folder; later
+openings take seconds.</p>"""),
+    ("open", "Page 1, Open", """
+<p><b>Needs:</b> a project. <b>Gives:</b> what is in the folder, a coverage chart, a station map, and the flags.</p>
+<p>Each flag says what was found, what it would cost and how to deal with it. Medium and low flags can be
+acknowledged or dismissed with a reason; critical ones (impossible coordinates, a clock that never locked) must be
+fixed or excluded. Prepare stays locked until every flag has a decision. <b>Acknowledge all</b> and
+<b>Dismiss all</b> leave critical flags out.</p>
+<p><b>Choose station file...</b> beside the station line; <b>Project &gt; Rebuild inventory</b> reads every header
+again; <b>Project &gt; Check the fast reader</b> compares the quick read with a full one on 40 files.</p>"""),
+    ("prepare", "Page 2, Prepare", """
+<p><b>Needs:</b> every flag decided. <b>Gives:</b> a plan of what each station contributes. By default nothing is
+copied: Pick and Waveforms read your raw files through the plan and do the band choice, relabelling, pre-install
+cut and resampling in memory.</p>""" + _rows([
+        ("Write prepared MiniSEED files", "off", "On also writes the prepared data, about the size of the raw data, "
+                                                 "for other software. Picks from it are a separate run."),
+        ("Output chunk", "Daily", "Only when writing: hourly or 30-minute files for software that cannot take a day."),
+        ("Target sample rate", "100 Hz", "The pickers were trained at 100 Hz; leave it for picking."),
+        ("Network code", "the code in the data", "Written into every trace and output id."),
+        ("Date range", "full range", "Fewer days, a shorter plan; Pick can use only planned days."),
+        ("Remove pre-install data", "on", "Off keeps recordings from before installation, such as test signals."),
+        ("Keep, per channel", "one band per site (HH, BH, SH, EH, HN)", "A second band at a site counts every "
+                                                                         "arrival there twice."),
+    ])),
+    ("pick", "Page 3, Pick", """
+<p><b>Needs:</b> a plan or prepared files. <b>Gives:</b> picks per hour, the pick rate per station per day with a
+verdict, a threshold sweep and picks per day. Press <b>Measure speed</b> first: it times the chosen pickers on your
+data and estimates the run.</p>""" + _rows([
+        ("Pickers", "PhaseNet, EQTransformer", "Each extra picker adds time. Per station-hour on one core: PhaseNet "
+                                                "about 1 s, EQTransformer 2 s, VolPick EQTransformer 8 s, EdgePhase "
+                                                "3 s, PhaseNO 24 s."),
+        ("P and S threshold, per picker", "the authors' values", "Higher: fewer, surer picks; weak and regional "
+                                                                  "arrivals lost. Lower: more picks, more noise."),
+        ("Prepared data", "From the raw files (no copy)", "Which source is read."),
+        ("Days", "all planned", "Fewer days, a shorter run."),
+    ]) + """
+<p>If memory runs short, an hour is picked again on smaller groups of stations instead of stopping; each time is
+recorded in logs/errors.csv. A stopped or crashed run continues where it was.</p>"""),
+    ("events", "Page 4, Events", """
+<p><b>Needs:</b> picks. <b>Gives:</b> events, their classes, the high-quality subset, and the catalogue for
+READ_autopick and LOTOS in 05_catalogue of the results folder, with a README run card.</p>
+<p><b>Choose the network's velocity model first.</b> Every limit is derived from the stations with picks and the
+model, and the lines under Settings show the arithmetic. The page warns before a run on the global reference
+model.</p>""" + _rows([
+        ("Velocity model", "ak135 (global reference)", "Faster model: shorter window, tighter limits, events split. "
+                                                       "Slower: wider. Load your own from a file of depth, Vp, Vs."),
+        ("Representative Vp, Vs", "from the model", "Typed values are used for distance and the S search, and "
+                                                    "recorded as stated."),
+        ("Average the crust down to", "the whole crust", "A shallower depth suits shallow local events."),
+        ("Event window", "from the station geometry", "Fixed uses a typed number instead."),
+        ("Merge duplicates within", "1.0 s", "Higher merges more same-station picks."),
+        ("Minimum stations, picks, S picks", "3, 3, 1", "Higher: fewer, better events. Minimum S 0 lets in events "
+                                                         "with no class or distance."),
+        ("Look for S up to", "derived", "Longer attaches S of other earthquakes; shorter misses distant S."),
+        ("Margins, P and S minus P", "0.47 s, 1.51 s", "Higher: more tolerant. Carried over from Mutnovsky-Gorely "
+                                                       "manual picks, not measured on your network."),
+        ("Enforce the P limit", "off", "On changes event counts; every picker in a comparison must match."),
+        ("Drop an inconsistent S", "on", "Off keeps S picks no single source could give."),
+        ("Event types", "local 2.5 s, intermediate 10 s, regional", "On the median S minus P; the largest boundary "
+                                                                     "also sets the S search."),
+        ("HQ thresholds", "8 stations, 10 picks, 3 with P and S, P confidence 0.5, geometry passed",
+         "Higher: a smaller, cleaner subset."),
+    ]) + """
+<p><b>The array as a second witness.</b> Each event's P picks are fitted with a plane wave: apparent velocity,
+back azimuth and scatter. Beyond the distance where a plane fits within pick error, an event is flagged if its
+wavefront is slower than any P wave in the model, if its apparent velocity does not match a first P from the
+distance its S minus P implies, or if its picks scatter beyond pick error. The verdict is the array_check column
+of each events file; nearer events are reported as not applicable.</p>
+<p><b>Are they more than chance?</b> shifts each station's picks by whole days and regroups ten times; real
+earthquakes do not survive the shift. It needs three or more days.</p>"""),
+    ("agreement", "Page 5, Agreement", """
+<p><b>Needs:</b> events from two or more pickers. <b>Gives:</b> which earthquakes several pickers found and which
+only one did, the overlap between every pair in both directions, a consensus catalogue in the READ_autopick and
+LOTOS format, and figures for slides.</p>
+<p>Two events are the same earthquake when they share P picks at two or more stations, each within the
+merge-duplicates tolerance. Tick the pickers that count, choose how many must agree and, if you want, one that
+must be among them (PhaseNet as an anchor reproduces the Mendeleev rule). An unticked picker still has its own
+catalogue; it simply does not count.</p>
+<p><b>Earthquakes confirmed by N pickers</b> keeps each picker's own grouping and writes the version seen on the
+most stations, its picks only. <b>Picks confirmed by N pickers, then re-associated</b> keeps the arrivals several
+pickers agree on and groups them again.</p>
+<p><b>Rate-matched</b> agreement raises each picker's threshold until all make the same picks per station per day.
+The gap between native and rate-matched agreement shows how much of the disagreement is calibration rather than
+detection. The target is a choice, not derived.</p>
+<p>The evidence table has no score and no ranking on purpose. Leaving out a picker for disagreeing is circular: one
+that genuinely finds small events the others miss looks worst by majority vote. Read the columns, and look at its
+unique events on the Waveforms page.</p>"""),
+    ("waveforms", "Page 6, Waveforms", """
+<p>Choose a catalogue and a class on the left and click an event: its traces are drawn in order of P arrival, P in
+red and S in blue. <b>Filters here are for looking only</b>: the pickers saw demeaned data. Previous and Next step
+through the list. Unpicked stations (untick <i>Only stations with picks</i>) show arrivals the pickers missed.</p>"""),
+    ("catalogue", "Page 7, Catalogue", """
+<p>Tables and figures for any catalogue: events per day, hour of day, S minus P, depth, the geometric check, a
+comparison with another catalogue, and export to CSV and QuakeML. Filters here change what you see, never the
+catalogue.</p>"""),
+    ("locate", "Page 8, Locate (optional)", """
+<p>PyOcto associates and locates with the chosen model. <b>Choose the scale</b> tries the model scaled by 0.92 to
+1.08 and applies the best only with at least 10 events and not at the edge of the range. Local events keep their
+solved depth; regional ones are fixed at 10 km. You can instead export the catalogue to READ_autopick and locate
+there.</p>"""),
+    ("pickers", "Which picker when", """
+<p><b>EQTransformer</b> is the most conservative on volcanic data: the fewest picks and the most plausible rate.
+<b>PhaseNet</b> picks more and is a good partner for a consensus. <b>VolPick</b> models are retrained on volcanic
+earthquakes and find more small events, and more false ones: check their rate. <b>PhaseNO</b> and
+<b>EdgePhase</b> look at all stations at once and need coordinates; PhaseNO is slow without a GPU.</p>
+<p>Run two or more, compare their pick rates and events, and trust what several agree on.</p>"""),
+    ("models", "Velocity models", """
+<p><b>ak135</b> is a neutral global reference and the default for a new project; near-surface volcanic and
+sedimentary layers are much slower, so for local work it gives windows and limits that are too tight. The
+Kamchatka presets (Gorely shallow plus standard crust, Gorely-Mutnovsky local, the Stage 2 interim, Avacha) suit
+those volcanoes. <b>Supply your own</b> whenever your network has a published model: a text file of depth (km),
+Vp and Vs (km/s) per line; Vs = Vp / 1.73 when it is missing.</p>"""),
+    ("results", "Reading the results", """
+<p><b>Pick rate per station per day</b>: under 100 plausible, 100 to 400 high (look at the waveforms), over 400
+not credible: one pick every 3.5 minutes per station is not seismicity.</p>
+<p><b>Local events per day</b>: a few to a few tens is plausible on a volcano network; hundreds is not, and points
+to thresholds that are too low or noise being grouped.</p>
+<p><b>Hour of day</b>: earthquakes are spread evenly over the clock; a daytime peak means traffic, machinery or
+people. <b>P to S ratio</b> should be above 1. <b>Geometric violations</b>: events that break a limit are usually
+two earthquakes read as one; open them on the Waveforms page.</p>
+<p>Every number in a run is traceable: summary.csv, events_PICKER.csv, picks_PICKER_unused.csv (every pick in no
+event, with the reason) and README.md (every setting and where it came from).</p>"""),
+    ("errors", "Common errors", """
+<p><b>A folder cannot be reached</b>: a drive was unplugged. Work pauses and continues when it is back.</p>
+<p><b>Not enough memory</b>: close other programs or run fewer pickers at once; finished hours are kept.</p>
+<p><b>The disk is full</b>: free space or choose a results folder on another disk; the step resumes.</p>
+<p><b>No MiniSEED found</b>: the folder holds no readable data; check it on the start page.</p>
+<p><b>Nothing located</b>: too few stations or picks for PyOcto's rules; try more days, another picker or a lower
+minimum confidence.</p>
+<p>Anything else is in %USERPROFILE%\\.catalogue_workbench\\crash.txt; send that file with a report.</p>"""),
+]
+
+PAGE_SECTION = ["open", "prepare", "pick", "events", "agreement", "waveforms", "catalogue", "locate"]
+
+
+class HelpDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Catalogue Workbench Help")
+        self.resize(980, 680)
+        lay = QHBoxLayout(self)
+        self.index = QListWidget()
+        self.index.setMaximumWidth(230)
+        self.text = QTextBrowser()
+        self.text.setOpenExternalLinks(True)
+        for key, title, _ in SECTIONS:
+            it = QListWidgetItem(title)
+            it.setData(Qt.UserRole, key)
+            self.index.addItem(it)
+        self.index.currentRowChanged.connect(self._show_row)
+        lay.addWidget(self.index)
+        lay.addWidget(self.text, 1)
+        self.show_section("overview")
+
+    def _show_row(self, row):
+        if 0 <= row < len(SECTIONS):
+            key, title, body = SECTIONS[row]
+            self.text.setHtml(f"<h2>{title}</h2>{body}")
+
+    def show_section(self, key):
+        row = next((i for i, (k, _, _) in enumerate(SECTIONS) if k == key), 0)
+        self.index.setCurrentRow(row)
+        self._show_row(row)
+
+
+def build_date():
+    path = sys.executable if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    try:
+        return datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc).strftime("%Y-%m-%d")
+    except OSError:
+        return "unknown"
+
+
+def about_text():
+    from ..project import software_versions
+    try:
+        libs = software_versions()
+    except Exception:
+        libs = {}
+    lib_lines = "".join(f"{k} {v}<br>" for k, v in libs.items())
+    return (f"<h2>Catalogue Workbench</h2>"
+            f"<p>Akinrinsola Joshua Agbelusi<br>"
+            f"<a href='mailto:Akinrinsola.Agbelusi@skoltech.ru'>Akinrinsola.Agbelusi@skoltech.ru</a><br>"
+            f"<a href='https://berry-szn.github.io'>berry-szn.github.io</a></p>"
+            f"<p><b>Built on</b><br>ObsPy, SeisBench, PyOcto</p>"
+            f"<p><b>Pickers</b><br>PhaseNet, Zhu and Beroza, 2019<br>EQTransformer, Mousavi et al., 2020<br>"
+            f"EdgePhase, Feng et al., 2022<br>PhaseNO, Sun et al., 2023<br>VolPick, Zhong and Tan, 2024</p>"
+            f"<p style='color:#5B6670'>Version {__version__}, built {build_date()}<br>"
+            f"Python {sys.version.split()[0]}{' (packaged)' if getattr(sys, 'frozen', False) else ''}<br>{lib_lines}</p>")
+
+
+class AboutDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("About Catalogue Workbench")
+        lay = QVBoxLayout(self)
+        self.label = QLabel(about_text())
+        self.label.setOpenExternalLinks(True)
+        self.label.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        lay.addWidget(self.label)
+        box = QDialogButtonBox(QDialogButtonBox.Ok)
+        box.accepted.connect(self.accept)
+        lay.addWidget(box)
+
+
+STEPS = [
+    (None, "Welcome", "This walk takes you through one day of your own data, page by page. It takes about ten "
+                      "minutes plus the picking time. You can leave at any point and find it again under Help."),
+    (None, "1. Start a project", "On the start page choose your MiniSEED folder, a results folder and the station "
+                                 "file, then Create the project. For a first try, a folder with one or two day files "
+                                 "is quickest."),
+    (0, "2. Open", "Read the flags. Acknowledge what you agree with, dismiss with a reason what you do not, fix or "
+                   "exclude anything critical. Then Continue to Prepare."),
+    (1, "3. Prepare", "Leave Write prepared MiniSEED files unticked, restrict the date range to one day, check the "
+                      "network code and the mapping, and press Prepare. It takes seconds: nothing is copied."),
+    (2, "4. Pick", "Tick PhaseNet and EQTransformer, press Measure speed, then Pick. Read the verdict: under 100 "
+                   "picks per station per day is plausible."),
+    (3, "5. Events", "Choose your network's velocity model, read the derived lines under Settings, and press Build "
+                     "events. The catalogue for READ_autopick and LOTOS goes to 05_catalogue."),
+    (4, "6. Agreement", "With two or more pickers, tick the ones that count and press Compare the pickers: which "
+                         "earthquakes several found, which only one did, and a consensus catalogue."),
+    (5, "7. Waveforms", "Choose a catalogue and click an event: the picks should sit on the arrivals. This is the "
+                        "check that catches everything."),
+    (6, "8. Catalogue", "Run the geometric check and look at hour of day. Locate on page 7 is optional."),
+]
+
+
+class Walkthrough(QDialog):
+    def __init__(self, window):
+        super().__init__(window)
+        self.main = window
+        self.setWindowTitle("A first run through your own data")
+        self.setModal(False)
+        self.resize(520, 260)
+        lay = QVBoxLayout(self)
+        self.pages = QStackedWidget()
+        for tab, title, text in STEPS:
+            w = QWidget()
+            wl = QVBoxLayout(w)
+            t = QLabel(title)
+            t.setStyleSheet("font-weight: 600; font-size: 13pt")
+            body = QLabel(text)
+            body.setWordWrap(True)
+            wl.addWidget(t)
+            wl.addWidget(body)
+            wl.addStretch(1)
+            self.pages.addWidget(w)
+        lay.addWidget(self.pages, 1)
+        row = QHBoxLayout()
+        self.back = QPushButton("Back")
+        self.go = QPushButton("Show me this page")
+        self.next = QPushButton("Next")
+        self.never = QPushButton("Do not show again")
+        for b in (self.never, self.back, self.go, self.next):
+            row.addWidget(b)
+        lay.addLayout(row)
+        self.back.clicked.connect(lambda: self._step(-1))
+        self.next.clicked.connect(lambda: self._step(1))
+        self.go.clicked.connect(self._go)
+        self.never.clicked.connect(self._never)
+        self._step(0)
+
+    def _step(self, k):
+        i = max(0, min(len(STEPS) - 1, self.pages.currentIndex() + k))
+        self.pages.setCurrentIndex(i)
+        self.back.setEnabled(i > 0)
+        self.next.setText("Finish" if i == len(STEPS) - 1 else "Next")
+        self.go.setEnabled(STEPS[i][0] is not None and self.main.project is not None)
+        if k > 0 and i == len(STEPS) - 1 and self.next.text() == "Finish" and getattr(self, "_at_end", False):
+            self.close()
+        self._at_end = i == len(STEPS) - 1
+
+    def _go(self):
+        tab = STEPS[self.pages.currentIndex()][0]
+        if tab is not None and self.main.project is not None:
+            self.main.stack.setCurrentIndex(1)
+            self.main.tabs.setCurrentIndex(tab)
+
+    def _never(self):
+        QSettings("CatalogueWorkbench", "CatalogueWorkbench").setValue("walkthrough_done", True)
+        self.close()
+
+
+def first_run(window):
+    """Offer the walkthrough the first time the application opens."""
+    if not QSettings("CatalogueWorkbench", "CatalogueWorkbench").value("walkthrough_done", False, type=bool):
+        window.walkthrough = Walkthrough(window)
+        window.walkthrough.show()
+        QSettings("CatalogueWorkbench", "CatalogueWorkbench").setValue("walkthrough_done", True)

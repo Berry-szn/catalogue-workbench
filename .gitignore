@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+# Never commit data: field data need their owners' permission.
+*.mseed
+*.msd
+*.miniseed
+*.ssd
+*.pks
+*.sac
+# Results folders written by the app
+01_prepared/
+02_picks/
+03_events/
+03_figures/
+04_located/
+05_catalogue/
+logs/

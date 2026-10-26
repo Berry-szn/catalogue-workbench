@@ -1,0 +1,19 @@
+Catalogue Workbench 0.5
+=======================
+
+1. Double-click CatalogueWorkbench.exe. Or drop your data folder onto it.
+2. The first time, open Help > Run the self-test, with an internet connection.
+   It downloads the PhaseNet weights (about 1 MB) and must report ten PASS lines.
+   Then, still online, open the Pick page, tick every picker you will use and press
+   Measure speed, so their weights download too. After that it works offline.
+3. On the start page choose your MiniSEED folder, a results folder and the station file
+   (one near the data is found for you), then Create the project. Then Project > Check
+   the fast reader on this folder.
+   It must say the fast read agreed with the full read on every file it checked.
+
+Keep this whole folder together. CatalogueWorkbench.exe does not work on its own.
+Nothing is ever written inside your data folder; the workbench keeps its files in a
+_workbench folder beside it. Logs and crash reports for the app itself are in
+%USERPROFILE%\.catalogue_workbench
+
+The demo run sheet is DEMO.md in the source package.

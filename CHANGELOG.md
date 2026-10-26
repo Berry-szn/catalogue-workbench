@@ -1,0 +1,137 @@
+# Changelog
+
+## 1.0.0rc1
+
+- First release candidate. Command line (`catalogue-workbench`: events, compare, calibrate, synthetic, models, selftest) running the same engine as the window; installable with pip (extras: gui, pickers, locate).
+- A project carried to another computer: a raw file whose size is unchanged but whose modification time differs (a copy) is checked by its first and last records and taken from the cache when both match, instead of being read again; a file whose date alone changed is no longer read again; a greyed-out Pick or Measure speed now says why.
+- Licensed under GPL-3.0-or-later.
+
+## 0.6.11
+
+- Project > Station terms and velocity model, from located manual events (DIMAS .ssd, or a CSV with origin time,
+  latitude, longitude and depth columns): residuals of every manual pick in the chosen model; station terms per
+  station and phase after removing each event's own median, with a robust spread, the count and whether they are
+  significant; for a chosen picker, each station's share of the pairs that break the P limit, and whether those
+  picks agree with the analyst; and a search over variants of the model (the top layer, Vp/Vs, all speeds) that
+  relocates every event, reports the misfit per pick, warns when the best is at the edge of a range, and offers
+  the best as a model file, applied only when confirmed. Events beyond the hypocentre search region are left out
+  (a flat model cannot predict them) and listed.
+- Fixed: the S pick error was sqrt(sigma_SP^2 - sigma_P^2), which is negative when measured margins pair a
+  heavy-tailed P with a tight S minus P, and was clamped to almost zero, giving S picks absurd weights in the
+  hypocentre check. One rule is now used everywhere: S picks are never taken to be more precise than P picks.
+  Projects that applied measured margins in 0.6.9 or 0.6.10 should build their events again.
+- On Bolshe-Bannye: 13 of 60 station terms are significant, all within 0.12 s; the data prefer a slightly faster
+  model with lower Vp/Vs than Avacha, at the edge of the ranges searched, but neither change moves the share of
+  PhaseNet events breaking the P limit much (41 to 38 per cent). In events matched to manual events, every pair that
+  breaks the P limit includes a pick the analyst did not make, typically a P about 1 s late: the P limit is catching
+  wrong picks, not a wrong model.
+
+## 0.6.10
+
+- Comparing with manual picks: manual picks at stations where a picker made no picks at all are left out of its
+  recall and counted, not scored as misses (on Bolshe-Bannye four stations had no automatic picks; recall rose from
+  0.33 to 0.37 for PhaseNet). Mismatched station codes stop the comparison with a reason. The README records its
+  inputs: the version, the automatic pick file with its SHA-256, the manual files with one SHA-256 over them all, the
+  model, the margins and their source, and the settings. DIMAS location errors are read too.
+- Distance ranges: each event's median S minus P is inverted with the model's own P and S first arrivals for every
+  source depth through the crust, widened by the standard error of the median S minus P (from the S minus P
+  margin), giving distance_km_min and distance_km_max beside the single-factor distance_km. Against 37 events located
+  by hand in DIMAS, with the measured S minus P margin, the range overlaps the manual distance within DIMAS's own
+  stated error for 30 (81 per cent); the single factor put events 2.6 km too far on median. The ranges do not include
+  the model's own error, and the run card says so.
+
+## 0.6.9
+
+- Project > Compare with manual picks. Reads DIMAS .ssd and .pks files, a .dat catalogue or a CSV with station,
+  phase and time (by content, not file name; same-stem files are one event). Scores each picker at 0.1, 0.5 and
+  1.0 s: precision inside each manual event's window at the stations the analyst picked, recall of the manual
+  picks, F1; timing residuals per phase with bias, robust sigma and 95th percentile; manual events found (shared P
+  picks at two or more stations); for located manual events, the hypocentre check's position and origin time and
+  the Wadati origin time against the manual ones. Written to 05_catalogue/benchmark/.
+- Measured margins: the 95th percentile of the difference between two stations' residuals in one event (no
+  Gaussian assumption) and the Gaussian estimate, offered with "Use these measured margins", never applied without
+  confirmation; the run card then records their source. Margins typed by hand are now recorded as typed.
+- On Bolshe-Bannye (43 manual DIMAS events): the measured S minus P margin is about 0.34 s for every picker, not
+  the 1.51 s carried over from Mutnovsky; PhaseNet's and VolPick's P errors have a heavy tail (empirical 0.74 s
+  against 0.21 s Gaussian), EQTransformer's do not (0.14 s). With measured margins 41 per cent of PhaseNet's events
+  still break the P limit, so pick error does not explain those breaks.
+
+## 0.6.8
+
+- The hypocentre check for each event: one source in the 1D model must fit all of its picks within pick error.
+  Pairwise limits can all pass while no single source fits. A grid search over position and depth (the region is the
+  reach of the largest class boundary plus the array's extent; depths to the model's Moho; cells down to one P pick
+  error at the slowest P) gives a position, depth, origin time and RMS; a chi-squared test at 99 per cent (a setting)
+  judges it, and an event that fails loses its worst pick and is fitted again. Flag only by default; Remove drops
+  events no single source fits and misfitting picks, each with its reason in picks_PICKER_unused.csv, recomputes the
+  event, and applies the same filter inside the chance test. Travel-time tables match the direct-and-head-wave
+  calculation to a millisecond.
+- Measured: on synthetic data with heavy noise and coherent bursts the filter took false events from 6 to 5 of 24
+  with recall unchanged, and the chance count from 10.2 to 8.6; on eight days of Bolshe-Bannye PhaseNet picks, 80 of 92
+  events fit one source, 4 do not, 8 cannot be tested, and the chance count fell from 6.0 to 4.3. Requiring one
+  hypocentre removes a minority of false events: a few noise picks at three to five stations can usually be fitted by
+  some source within pick error.
+
+## 0.6.7
+
+- The Wadati check for each event, which needs no location. One source in constant Vp/Vs gives a straight line of
+  S minus P against P time, with slope Vp/Vs - 1, meeting zero at the origin time. Picks grouped by chance have no
+  reason to line up. Each events_PICKER.csv gets Vp/Vs with its 95 per cent range, the origin time, the scatter, the
+  stations used and a verdict; summary.csv gives the share flagged. The pick scatter comes from the margins, the
+  Vp/Vs range from the model's layers (widened by a setting, 0 by default), and an event is judged only when its P
+  times spread enough to show S minus P growing: otherwise it is reported as not judged, never flagged.
+- The station most out of line, in both the Wadati check and the array check, is named by its deleted residual:
+  its misfit to the line or plane through the other stations. A station far from the rest pulls an ordinary fit
+  towards itself and hid its own error; on a real Bolshe-Bannye event the ordinary fit named BSP09, the deleted
+  residual names BSP27, whose P was 1.2 s early. A flagged event also says whether it is consistent without that
+  station's picks: then it is one bad pick to fix, not a false event to discard.
+- workbench/synthetic.py: synthetic picks with a known answer from any station list and 1D model, with pick errors
+  from the margins, noise at a stated rate, coherent bursts and events outside the network, every pick labelled with
+  its truth, spec.json with the seed, and an exact score (precision, recall, F1, the true share of false events).
+  On it, coherent bursts produce false events that the day-shift chance test does not see, as the review predicted.
+
+## 0.6.6
+
+From a review of the method. No default changed.
+
+- The Pick page no longer shows an earlier run's "Stopped part-way" message while a run is going: it follows the
+  run, and is recomputed when the run stops or finishes.
+- The S minus P pair limit has one formula, used everywhere, and a choice on the Events page: constant Vp/Vs, d x
+  (1/Vs_min - 1/Vp_max), as before and the default, exact when P and S follow the same rays; or any velocity
+  structure, d x (1/Vs_min + 1/Vp_min), which holds always. The derived lines and the run card say which.
+- The run card has a section, What the checks assume, that says when a check cannot fail: the S minus P column,
+  when the S minus P test was applied while grouping (summary.csv counts the S picks it dropped); the P column, with
+  Enforce the P limit on. Neither is then an independent check.
+- A derived line says when Minimum picks is not above Minimum stations, so that it decides nothing.
+- Below one chance event per shift on average, the chance test gives the counts and the largest single shift
+  instead of a ratio; its note says it is an estimate that undercounts noise coherent across stations.
+- Pick rates in summary.csv and evidence.csv are named as means (picks_per_station_per_day_mean); the Pick page's
+  verdict is the median per station-day, as it says.
+
+## 0.6.5
+
+Nothing sized for one network is left in the checks or in Locate; each rule is derived from the data and stated in
+its flag or in 04_located/derived_limits.txt.
+
+- A station is far from the network when it is more than ten times the network's median distance from its middle
+  (was 500 km), so decimal-point errors are caught on a 2 km array and a 2,000 km network is not flagged.
+- A gap shorter than a quarter of the whole data span keeps one deployment (was 15 days); the clock check allows
+  one deployment length either side (was 30 days); a station starts early, without an install date, when it starts
+  more than three times the spread of the middle half of start times before the median start, and at least a day
+  (was 7 days).
+- PhaseNO keeps the authors' 30 km links, widened only for a station that would otherwise have no neighbour, and
+  the log says when the network is wider than the 2-degree box its coordinates are scaled to.
+- Locate's search area, local radius and regional limit are derived from the array and the Events page's classes
+  and velocities unless typed (were 4 and 5 degrees, 30 km and 200 km). Projects saved with the old values derive them.
+- Project > Station elevation unit: automatic, metres or kilometres. Automatic reads values all under 10 and with
+  decimals as kilometres, and says so.
+- The chance test records its random seed and shifts, in its result and in 05_catalogue/chance_test_PICKER.csv; the
+  run card records the SHA-256 of the pick file.
+
+## 0.6.4
+
+- Station files that mix tabs and spaces between columns (as LOTOS-style files often do) are read correctly.
+- One sample rate written two ways in different headers (124.99999237 and 125 Hz) counts as one rate in the checks.
+- The check of the array against a located catalogue reports events beyond the array and under it separately: a
+  source under the stations has no direction to measure.
+

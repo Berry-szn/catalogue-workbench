@@ -1,0 +1,59 @@
+# Builds CatalogueWorkbench.exe on a real Windows machine and tests it there.
+# On GitHub: put this project in a repository, open the Actions tab, choose
+# "Build the Windows app", press "Run workflow". When it finishes, the zip is
+# under Artifacts on the run's page.
+
+name: Build the Windows app
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt "pyinstaller>=6"
+
+      - name: Tests
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q tests
+
+      - name: Build
+        shell: pwsh
+        run: pyinstaller --noconfirm --distpath dist --workpath build packaging\workbench.spec
+
+      - name: Self-test the built app
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $p = Start-Process -FilePath dist\CatalogueWorkbench\CatalogueWorkbench.exe `
+               -ArgumentList "--selftest", "--no-dialog" -Wait -PassThru
+          Get-Content "$env:USERPROFILE\.catalogue_workbench\selftest.txt"
+          if ($p.ExitCode -ne 0) { throw "The self-test of the built app failed." }
+
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\CatalogueWorkbench -DestinationPath CatalogueWorkbench-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CatalogueWorkbench-windows
+          path: CatalogueWorkbench-windows.zip
+          retention-days: 30

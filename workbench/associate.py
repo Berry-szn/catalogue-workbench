@@ -1,0 +1,648 @@
+"""Stage 4, Events: picks into events, the notebooks' way.
+
+A faithful port of the associator in mendeleev_ml_picking (sections 8 and after):
+
+1. Picks of one station and phase within DEDUP_S of each other are merged, keeping
+   the most confident.
+2. P picks are the anchors. A window of COINC_S slides over them; a window holding
+   first P picks from at least MIN_STA stations is an event.
+3. For each station in the event, its first S between 0.3 s and S_WINDOW_S after its P
+   is added.
+4. The event needs MIN_PHASES picks and MIN_S S picks.
+5. It is typed by the S minus P time of the nearest station that has an S: the
+   classes and their limits are settings (local under 5 s, regional under 25 s,
+   far above, by default; the Bannie three-way split is a preset).
+
+Consensus: EQTransformer picks that a PhaseNet pick agrees with, same station and
+phase within MATCH_S, rebuilt into events. HQ: events of the chosen types with at
+least HQ_MIN_STATIONS stations and HQ_MIN_PHASES picks.
+
+Files, in 03_events/, exactly as the notebooks write them:
+    events_<name>.csv             one row per event
+    catalogue_<name>.csv          one row per pick, grouped by event
+    catalogue_<name>_blocks.csv   the same with a blank row between events
+"""
+
+import os
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+
+import numpy as np
+import pandas as pd
+
+CAT_COLUMNS = ["event_id", "origin_UTC", "station", "phase", "phase_index", "arrival_UTC",
+               "confidence", "type"]
+EVENT_COLUMNS = ["event_id", "origin_UTC", "n_stations", "n_phases", "nearest_station",
+                 "nearest_SP_s", "approx_dist_km", "type"]
+
+CLASS_PRESETS = {
+    "Local < 2.5 s, intermediate < 10 s, regional": [["local", 2.5], ["intermediate", 10.0], ["regional", None]],
+    "Local < 5 s, regional < 25 s, far": [["local", 5.0], ["regional", 25.0], ["far", None]],
+}
+
+
+def default_classes():
+    return [list(x) for x in CLASS_PRESETS["Local < 2.5 s, intermediate < 10 s, regional"]]
+
+
+@dataclass
+class AssocSettings:
+    dedup_s: float = 1.0
+    coinc_s: float = 15.0
+    s_window_s: float = 0.0             # 0: derived (largest class boundary + array spread + e_SP)
+    min_sta: int = 3
+    min_phases: int = 3
+    min_s: int = 1
+    classes: list = field(default_factory=default_classes)
+    km_per_s: float = 0.0               # derived from the representative velocities
+    match_s: float = 2.0
+    hq_types: list = field(default_factory=lambda: ["local", "intermediate", "regional"])
+    hq_min_stations: int = 8
+    hq_min_phases: int = 10
+    window_mode: str = "fixed"          # "fixed": coinc_s; "array": from the station geometry
+    vp_min: float = 0.0                 # km/s, slowest P in the model (filled at run time)
+    pairwise: bool = False              # True: enforce the P limit while grouping; False: flag only
+    vs_min: float = 0.0                 # km/s, slowest S in the model (filled at run time)
+    vp_max: float = 0.0                 # km/s, fastest P in the model (filled at run time)
+    vp_rep: float = 0.0                 # representative crustal Vp; 0: from the model
+    vs_rep: float = 0.0                 # representative crustal Vs; 0: from the model
+    rep_depth_km: float = 0.0           # average the model down to this depth; 0: the whole crust
+    velocity_source: str = ""
+    resolved: bool = False              # True once derive.resolve has filled the values above
+    derive_version: int = 1
+    e_p: float = 0.47                   # s, margin on the P move-out limit
+    e_sp: float = 1.51                  # s, margin on the S minus P limit
+    margin_source: str = ("carried over from the Mutnovsky-Gorely comparison with manual picks (median absolute "
+                          "differences P 0.074 to 0.113 s, S 0.276 to 0.350 s), 95th percentile of the difference "
+                          "between two stations assuming normal errors; not measured on this network")
+    hq_min_pairs: int = 3
+    hq_min_p_conf: float = 0.5
+    hq_geometric: bool = True
+    blocks: bool = False                # also write the blank-row blocks variant
+    sp_pair_test: bool = True           # drop an S pick whose S minus P no single source could give
+    sp_limit: str = "ratio"             # ratio: 1/Vs_min - 1/Vp_max (constant Vp/Vs); strict: 1/Vs_min + 1/Vp_min
+    moho_vp: float = 7.6                # km/s: the first layer this fast ends the crust (a convention, shown)
+    pickers: list = field(default_factory=list)   # pickers to build events for; empty: every picker in the run
+    array_min_stations: int = 4         # P picks needed for a plane fit (three unknowns plus one to test)
+    array_confidence: float = 0.99      # the scatter test's confidence level, a stated choice
+    array_curvature_ratio: float = 0.125   # a / (8 D) above this: too near for a plane (source within one width)
+    wadati_min_stations: int = 3        # stations with both P and S needed for the Wadati fit
+    wadati_confidence: float = 0.99     # the Wadati scatter test's confidence level, a stated choice
+    wadati_k_margin: float = 0.0        # widens the model's Vp/Vs range either side; 0 by default
+    hypo_filter: str = "flag"           # flag: report the hypocentre check; remove: drop events no single source fits
+    hypo_confidence: float = 0.99       # the hypocentre test's confidence level, a stated choice
+
+    @classmethod
+    def from_json(cls, d):
+        d = dict(d or {})
+        if "derive_version" not in d:
+            # saved before 0.5.2, when these were numbers fixed in code: derive them instead
+            for k in ("vp_min", "vs_min", "vp_max", "km_per_s", "s_window_s", "pick_error_s", "velocity_source",
+                      "resolved"):
+                d.pop(k, None)
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+
+    def to_json(self):
+        return asdict(self)
+
+    @property
+    def class_names(self):
+        return [c[0] for c in self.classes]
+
+    @property
+    def local_name(self):
+        return self.classes[0][0]
+
+
+def classify(sp, classes):
+    if sp is None or sp != sp:
+        return "unclassified"
+    for name, limit in classes:
+        if limit is None or sp < limit:
+            return name
+    return classes[-1][0]
+
+
+def fmt(sec):
+    return pd.Timestamp(sec, unit="s", tz="UTC").tz_convert(None).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-4]
+
+
+def to_epoch(series):
+    t = pd.to_datetime(series, utc=True, errors="coerce", format="mixed")
+    return (t - pd.Timestamp("1970-01-01", tz="UTC")) / pd.Timedelta(seconds=1), t.notna()
+
+
+def load_picks(path):
+    df = pd.read_csv(path, dtype={"station": str, "trace_id": str})
+    need = {"model", "phase", "station", "time_UTC", "confidence"}
+    missing = need - set(df.columns)
+    if missing:
+        raise ValueError(f"{path} lacks the columns {sorted(missing)}")
+    epoch, ok = to_epoch(df["time_UTC"])
+    df = df.loc[ok].copy()
+    df["epoch"] = epoch[ok].values
+    df["phase"] = df["phase"].str.upper()
+    return df
+
+
+def dedup(mdf, dedup_s):
+    mdf = mdf.sort_values("epoch").reset_index(drop=True)
+    keep = []
+    for _, g in mdf.groupby(["station", "phase"]):
+        last, best_i, best_c = -1e18, None, -1
+        for r in g.itertuples():
+            if r.epoch - last > dedup_s:
+                if best_i is not None:
+                    keep.append(best_i)
+                last, best_i, best_c = r.epoch, r.Index, r.confidence
+            elif r.confidence > best_c:
+                best_i, best_c = r.Index, r.confidence
+        if best_i is not None:
+            keep.append(best_i)
+    return mdf.loc[sorted(keep)].reset_index(drop=True)
+
+
+def station_distances(coords):
+    """coords: {station: (lat, lon, elev_km)}. Returns (names, matrix of distances in km)."""
+    names = sorted(coords)
+    lat = np.radians([coords[n][0] for n in names])
+    lon = np.radians([coords[n][1] for n in names])
+    z = np.array([coords[n][2] for n in names], float)
+    dlat = lat[:, None] - lat[None, :]
+    dlon = lon[:, None] - lon[None, :]
+    a = np.sin(dlat / 2) ** 2 + np.cos(lat[:, None]) * np.cos(lat[None, :]) * np.sin(dlon / 2) ** 2
+    h = 2 * 6371.0 * np.arcsin(np.sqrt(np.clip(a, 0, 1)))
+    return names, np.sqrt(h ** 2 + (z[:, None] - z[None, :]) ** 2)
+
+
+def array_window(coords, s, stations=None):
+    """The longest time one earthquake's P can take to cross the array.
+
+    Two stations d km apart see the same P at most d / Vp_min apart, whatever the source,
+    because the first arrival at the far station cannot travel slower than the slowest
+    P speed. The worst pair sets the window; the pick error is added once.
+    Returns a dict with the window and the pair that sets it."""
+    use = {k: v for k, v in coords.items() if stations is None or k in stations}
+    if len(use) < 2:
+        return None
+    names, d = station_distances(use)
+    i, j = np.unravel_index(np.argmax(d), d.shape)
+    dmax = float(d[i, j])
+    return {"window_s": dmax / s.vp_min + s.e_p, "d_max_km": dmax,
+            "pair": (names[i], names[j]), "vp_min": s.vp_min, "pick_error_s": s.e_p,
+            "stations": len(use)}
+
+
+def coords_from(stations_df):
+    if stations_df is None or not len(stations_df):
+        return {}
+    out = {}
+    for r in stations_df.itertuples(index=False):
+        if r.lat == r.lat and r.lon == r.lon:
+            elev = getattr(r, "elev", 0.0)
+            out[r.station] = (float(r.lat), float(r.lon), (float(elev) if elev == elev else 0.0) / 1000.0)
+    return out
+
+
+def _consistent_subset(cands, Pt, Psta, dist, s):
+    """Greedy: from the earliest pick, add each later pick that every pick already in agrees with."""
+    keep = [cands[0]]
+    for k in cands[1:]:
+        ok = True
+        for j in keep:
+            dkj = dist.get((Psta[k], Psta[j]))
+            if dkj is not None and abs(Pt[k] - Pt[j]) > dkj / s.vp_min + s.e_p:
+                ok = False
+                break
+        if ok:
+            keep.append(k)
+    return keep
+
+
+def _inconsistent_s(sp_of, dist, k_sp, e_sp):
+    """Stations whose S picks to drop so every remaining pair satisfies
+    |SP_i - SP_j| <= d_ij (1/Vs_min - 1/Vp_max) + e_SP. The station breaking the most pairs goes first;
+    ties go to the one furthest from the median S minus P, then to the later S."""
+    sp_of, drop = dict(sp_of), []
+    while len(sp_of) >= 2:
+        stas = sorted(sp_of)
+        bad = {x: 0 for x in stas}
+        for a_i in range(len(stas)):
+            for b_i in range(a_i + 1, len(stas)):
+                a, b = stas[a_i], stas[b_i]
+                d = dist.get((a, b))
+                if d is not None and abs(sp_of[a] - sp_of[b]) > d * k_sp + e_sp:
+                    bad[a] += 1
+                    bad[b] += 1
+        if not any(bad.values()):
+            break
+        med = float(np.median(list(sp_of.values())))
+        worst = max(stas, key=lambda x: (bad[x], abs(sp_of[x] - med), sp_of[x]))
+        drop.append(worst)
+        del sp_of[worst]
+    return set(drop)
+
+
+def ensure_resolved(s, coords=None):
+    """Settings with every derived value filled; unresolved settings use the global reference model."""
+    if getattr(s, "resolved", False):
+        return s
+    from .derive import resolve
+    return resolve(s, None, "", coords)[0]
+
+
+def associate(mdf, s, progress=None, coords=None, account=None):
+    """One model's picks (station, phase, epoch, confidence) into events.
+
+    With coords and s.window_mode == "array", the window is the array's maximum moveout;
+    with coords and s.pairwise, every pair of P picks in an event must be possible from
+    one source, and picks that are not stay free to start the next event."""
+    coords = coords or {}
+    s = ensure_resolved(s, coords)
+    window = s.coinc_s
+    if s.window_mode == "array" and coords:
+        aw = array_window(coords, s, set(mdf["station"]))
+        if aw:
+            window = aw["window_s"]
+    dist = {}
+    if coords:
+        names, d = station_distances(coords)
+        for a_i, a in enumerate(names):
+            for b_i, b in enumerate(names):
+                dist[(a, b)] = float(d[a_i, b_i])
+    enforce_p = bool(s.pairwise and dist)
+    test_sp = bool(s.sp_pair_test and dist)
+    from .derive import sp_slowness
+    k_sp = sp_slowness(s.vs_min, s.vp_min, s.vp_max, s.sp_limit)
+    s_rejected = {}                                # (station, S index) -> reason, if it ends in no event
+    mdf = mdf.copy()
+    if "_row" not in mdf.columns:
+        mdf["_row"] = np.arange(len(mdf))
+    reasons = {}                                   # input row -> why it is in no event
+    kept = dedup(mdf, s.dedup_s)
+    for r in sorted(set(mdf["_row"]) - set(kept["_row"])):
+        reasons[r] = f"merged: another pick of this station and phase within {s.dedup_s:g} s had higher confidence"
+    mdf = kept
+    P = mdf[mdf.phase == "P"].reset_index(drop=True)
+    Pt, Psta, Pconf, Prow = P["epoch"].values, P["station"].values, P["confidence"].values, P["_row"].values
+    S_t, S_c, S_row, S_used = {}, {}, {}, {}
+    for sta, g in mdf[mdf.phase == "S"].groupby("station"):
+        gg = g.sort_values("epoch")
+        S_t[sta], S_c[sta], S_row[sta] = gg["epoch"].values, gg["confidence"].values, gg["_row"].values
+        S_used[sta] = np.zeros(len(gg), dtype=bool)
+    used = np.zeros(len(P), dtype=bool)
+    events, i, n = [], 0, len(P)
+    tick = max(1, n // 200)
+    while i < n:
+        if progress and i % tick == 0:
+            progress((i, n))
+        if used[i]:
+            i += 1
+            continue
+        t0 = Pt[i]
+        j_end = np.searchsorted(Pt, t0 + window, side="right")
+        idxs = [k for k in range(i, j_end) if not used[k]]
+        first_P = {}
+        if enforce_p:
+            # one P per station, then only the picks that one source could have produced
+            for k in idxs:
+                if Psta[k] not in first_P:
+                    first_P[Psta[k]] = k
+            chosen = _consistent_subset(sorted(first_P.values()), Pt, Psta, dist, s)
+            first_P = {Psta[k]: k for k in chosen}
+            idxs = chosen
+        else:
+            for k in idxs:
+                if Psta[k] not in first_P:
+                    first_P[Psta[k]] = k
+        if len(first_P) >= s.min_sta:
+            picks, per_sta, s_taken, rows = [], [], [], []
+            for sta, k in first_P.items():
+                pt = Pt[k]
+                picks.append((sta, "P", pt, float(Pconf[k])))
+                rows.append(int(Prow[k]))
+                sp = None
+                if sta in S_t:
+                    st_, free = S_t[sta], ~S_used[sta]
+                    lo = np.searchsorted(st_, pt + 0.3, side="left")
+                    hi = np.searchsorted(st_, pt + s.s_window_s, side="right")
+                    cand = np.nonzero(free[lo:hi])[0]          # an S already in an event is never reused
+                    if len(cand):
+                        j = lo + int(cand[0])
+                        picks.append((sta, "S", st_[j], float(S_c[sta][j])))
+                        rows.append(int(S_row[sta][j]))
+                        s_taken.append((sta, j))
+                        sp = st_[j] - pt
+                per_sta.append((pt, sta, sp))
+            if test_sp and len(s_taken) >= 2:
+                drop = _inconsistent_s({sta: sp for _, sta, sp in per_sta if sp is not None}, dist, k_sp, s.e_sp)
+                if drop:
+                    for sta, j in [x for x in s_taken if x[0] in drop]:
+                        s_rejected[(sta, j)] = ("rejected: its S minus P disagreed with the other stations of an "
+                                                "event by more than a single source allows")
+                    keep_rows = {int(S_row[sta][j]) for sta, j in s_taken if sta in drop}
+                    picks = [p for p in picks if not (p[1] == "S" and p[0] in drop)]
+                    rows = [r for r in rows if r not in keep_rows]
+                    s_taken = [x for x in s_taken if x[0] not in drop]
+                    per_sta = [(pt, sta, None if sta in drop else sp) for pt, sta, sp in per_sta]
+            n_s = sum(1 for p in picks if p[1] == "S")
+            if len(picks) >= s.min_phases and n_s >= s.min_s:
+                for sta, j in s_taken:
+                    S_used[sta][j] = True
+                sps = [sp for _, _, sp in per_sta if sp is not None]
+                sp_med = float(np.median(sps)) if sps else None
+                per_sta.sort(key=lambda x: x[0])
+                near = next((sta for _, sta, sp in per_sta if sp is not None), None)
+                events.append({"origin": min(p[2] for p in picks), "n_stations": len(first_P),
+                               "n_phases": len(picks), "nearest_station": near,
+                               "sp_min": min(sps) if sps else None, "sp_median": sp_med,
+                               "sp_max": max(sps) if sps else None, "n_pairs": len(sps),
+                               "nearest_SP_s": sp_med, "type": classify(sp_med, s.classes),
+                               "_picks": picks, "_rows": rows})
+                in_event = set(idxs) - set(first_P.values())
+                for k in in_event:
+                    reasons[int(Prow[k])] = "a later P at the same station inside an event's window"
+            else:
+                for k in idxs:
+                    reasons[int(Prow[k])] = (f"its group had fewer than {s.min_phases} picks or {s.min_s} S "
+                                             f"pick{'s' if s.min_s != 1 else ''}")
+            for k in idxs:
+                used[k] = True
+            i = i + 1 if enforce_p else j_end
+        else:
+            reasons[int(Prow[i])] = f"fewer than {s.min_sta} stations had a P inside its window"
+            used[i] = True
+            i += 1
+    if account is not None:
+        in_events = {r for e in events for r in e["_rows"]}
+        for sta in S_t:
+            for j in np.nonzero(~S_used[sta])[0]:
+                r = int(S_row[sta][j])
+                if r not in in_events and r not in reasons:
+                    reasons[r] = s_rejected.get((sta, int(j)),
+                                                "no P of an event at this station before it, within the S window")
+        for k in np.nonzero(~used)[0]:
+            reasons.setdefault(int(Prow[k]), "not reached by the grouping")
+        account.update({r: why for r, why in reasons.items() if r not in in_events})
+    return events
+
+
+def chance_test(mdf, s, coords=None, n_shuffle=10, seed=42, progress=None, stop=None):
+    """The chance test, with the shifts and the random seed recorded in its result, so anyone can repeat it."""
+    r = _chance_test(mdf, s, coords=coords, n_shuffle=n_shuffle, seed=seed, progress=progress, stop=stop)
+    r["seed"], r["n_shuffle"] = seed, n_shuffle
+    return r
+
+
+def _grouped(mdf, s, coords):
+    """Events as the catalogue would have them: with Remove on, the hypocentre filter applies here too, so the
+    chance test compares like with like."""
+    ev = associate(mdf, s, coords=coords)
+    if getattr(s, "hypo_filter", "flag") == "remove" and coords:
+        from . import hypocentre as _hypo
+        from .derive import REFERENCE as _REF
+        ctx = getattr(s, "_hypo_ctx", None) or _hypo.setup(coords, s, getattr(s, "_model_table", None) or _REF)
+        s._hypo_ctx = ctx
+        ev = _hypo.apply_filter(_hypo.fit_events(ev, ctx, s), s)
+    return ev
+
+
+def _chance_test(mdf, s, coords=None, n_shuffle=10, seed=42, progress=None, stop=None):
+    """Your notebook's test: shift each station's picks by a random whole number of days
+    (keeping the time-of-day pattern of noise), regroup, and count. Real earthquakes cannot
+    survive the shift; chance coincidences can. Returns observed, the shuffled counts and the
+    rough formula, as in mutnovsky_picking section 8."""
+    from math import comb
+    s = ensure_resolved(s, coords)
+    observed = len(_grouped(mdf, s, coords))
+    t = mdf["epoch"].values
+    day0 = np.floor(t.min() / 86400) * 86400
+    ndays = int(np.ceil((t.max() - day0) / 86400))
+    if ndays < 3:
+        return {"observed": observed, "null": [], "null_mean": None, "rough": None, "ratio": None,
+                "note": f"The picks cover {ndays} day{'s' if ndays != 1 else ''}. Shifting stations by whole "
+                        f"days needs at least 3, or every station moves by the same day and nothing changes."}
+    rng = np.random.default_rng(seed)
+    null = []
+    for k in range(n_shuffle):
+        if stop and stop.is_set():
+            break
+        if progress:
+            progress(f"Shuffle {k + 1} of {n_shuffle}")
+        sh = mdf.copy()
+        stations = list(sh["station"].unique())
+        # A different whole-day shift for every station where there are enough days; stations
+        # that must share a day are also moved by up to 30 minutes, or the parts of each real
+        # event they recorded stay lined up and are counted as chance.
+        days = np.arange(1, ndays)
+        rng.shuffle(days)
+        for n_i, sta in enumerate(stations):
+            m = (sh["station"] == sta).values
+            shift = float(days[n_i % len(days)]) * 86400
+            if n_i >= len(days):
+                shift += rng.uniform(-1800, 1800)
+            sh.loc[m, "epoch"] = day0 + (sh.loc[m, "epoch"] - day0 + shift) % (ndays * 86400)
+        null.append(len(_grouped(sh, s, coords)))
+    P = mdf[mdf["phase"] == "P"]
+    rates = [len(g) / max(g["epoch"].max() - g["epoch"].min(), 1.0) for _, g in P.groupby("station") if len(g) > 1]
+    rough = None
+    if rates:
+        S, rate = len(rates), float(np.mean(rates))
+        window = s.coinc_s
+        if s.window_mode == "array" and coords:
+            aw = array_window(coords, s, set(mdf["station"]))
+            window = aw["window_s"] if aw else window
+        q = 1 - np.exp(-rate * window)
+        k = s.min_sta - 1
+        p_k = sum(comb(S - 1, i) * q ** i * (1 - q) ** (S - 1 - i) for i in range(k, S))
+        rough = len(P) * p_k
+    null = np.array(null)
+    return {"observed": observed, "null": null.tolist(), "null_mean": float(null.mean()) if len(null) else None,
+            "rough": rough, "note": "",
+            "ratio": (observed / null.mean() if null.mean() > 0 else (float("inf") if observed else None))
+            if len(null) else None}
+
+
+def assign_ids(events):
+    from .catalogue_out import event_ids
+    return event_ids(events)
+
+
+def write_tier(events, name, out_dir, s):
+    """events: dicts with event_id, origin (epoch), n_stations, n_phases, nearest_station,
+    nearest_SP_s, type and _picks [(sta, phase, epoch, conf)]."""
+    os.makedirs(out_dir, exist_ok=True)
+    ev_rows, cat_rows, blk_rows = [], [], []
+    for e in events:
+        oid, otype, ostr = e["event_id"], e["type"], fmt(e["origin"])
+        sp = e["nearest_SP_s"]
+        dist = round(sp * s.km_per_s, 1) if (sp is not None and otype == s.local_name) else None
+        ev_rows.append({"event_id": oid, "origin_UTC": ostr, "n_stations": e["n_stations"],
+                        "n_phases": e["n_phases"], "nearest_station": e["nearest_station"],
+                        "nearest_SP_s": round(sp, 2) if sp is not None else None,
+                        "approx_dist_km": dist, "type": otype})
+        for sta, ph, t, c in sorted(e["_picks"], key=lambda x: x[2]):
+            row = {"event_id": oid, "origin_UTC": ostr, "station": sta, "phase": ph,
+                   "phase_index": 1 if ph == "P" else 2, "arrival_UTC": fmt(t),
+                   "confidence": round(c, 2), "type": otype}
+            cat_rows.append(row)
+            blk_rows.append(row)
+        blk_rows.append({c: "" for c in CAT_COLUMNS})
+    pd.DataFrame(ev_rows, columns=EVENT_COLUMNS).to_csv(os.path.join(out_dir, f"events_{name}.csv"), index=False)
+    pd.DataFrame(cat_rows, columns=CAT_COLUMNS).to_csv(os.path.join(out_dir, f"catalogue_{name}.csv"), index=False)
+    pd.DataFrame(blk_rows, columns=CAT_COLUMNS).to_csv(os.path.join(out_dir, f"catalogue_{name}_blocks.csv"), index=False)
+    counts = defaultdict(int)
+    for e in events:
+        counts[e["type"]] += 1
+    return {"name": name, "events": len(events), "picks": len(cat_rows), "types": dict(counts)}
+
+
+def events_from_catalogue(cat, s):
+    """Rebuild events from a pick catalogue (used for consensus), as the notebook's build()."""
+    out = []
+    for eid, g in cat.groupby("event_id"):
+        stas = sorted(set(g["station"]))
+        if len(stas) < s.min_sta:
+            continue
+        picks, per_sta = [], []
+        for sta in stas:
+            gs = g[g["station"] == sta]
+            Pp = gs[gs["phase"] == "P"].sort_values("epoch")
+            if not len(Pp):
+                continue
+            p = Pp.iloc[0]
+            picks.append((sta, "P", p["epoch"], float(p["confidence"])))
+            Ss = gs[(gs["phase"] == "S") & (gs["epoch"] > p["epoch"] + 0.3) &
+                    (gs["epoch"] < p["epoch"] + s.s_window_s)].sort_values("epoch")
+            sp = None
+            if len(Ss):
+                q = Ss.iloc[0]
+                picks.append((sta, "S", q["epoch"], float(q["confidence"])))
+                sp = q["epoch"] - p["epoch"]
+            per_sta.append((p["epoch"], sta, sp))
+        if len(picks) < s.min_phases:
+            continue
+        per_sta.sort(key=lambda x: x[0])
+        sps = [sp for _, _, sp in per_sta if sp is not None]
+        sp_med = float(np.median(sps)) if sps else None
+        near = next((sta for _, sta, sp in per_sta if sp is not None), None)
+        out.append({"event_id": str(eid), "origin": min(p[2] for p in picks), "n_stations": len(stas),
+                    "n_phases": len(picks), "nearest_station": near, "nearest_SP_s": sp_med,
+                    "sp_min": min(sps) if sps else None, "sp_median": sp_med, "sp_max": max(sps) if sps else None,
+                    "n_pairs": len(sps), "type": classify(sp_med, s.classes), "_picks": picks})
+    return sorted(out, key=lambda e: e["origin"])
+
+
+def read_catalogue(path):
+    cat = pd.read_csv(path, dtype={"station": str, "event_id": str})
+    cat = cat.dropna(subset=["event_id"])
+    epoch, ok = to_epoch(cat["arrival_UTC"])
+    cat = cat.loc[ok].copy()
+    cat["epoch"] = epoch[ok].values
+    return cat
+
+
+def consensus(eqt_cat, pnt_cat, s):
+    idx = defaultdict(list)
+    for r in pnt_cat.itertuples(index=False):
+        idx[(r.station, r.phase)].append(r.epoch)
+    for k in idx:
+        idx[k] = np.sort(np.array(idx[k]))
+
+    def agrees(sta, ph, t):
+        arr = idx.get((sta, ph))
+        if arr is None or not len(arr):
+            return False
+        j = np.searchsorted(arr, t)
+        for k in (j - 1, j):
+            if 0 <= k < len(arr) and abs(arr[k] - t) <= s.match_s:
+                return True
+        return False
+
+    keep = [agrees(r.station, r.phase, r.epoch) for r in eqt_cat.itertuples(index=False)]
+    agreed = eqt_cat[keep].copy()
+    return events_from_catalogue(agreed, s), len(eqt_cat), len(agreed)
+
+
+def hq(events, s):
+    return [e for e in events if e["type"] in s.hq_types and e["n_stations"] >= s.hq_min_stations
+            and e["n_phases"] >= s.hq_min_phases]
+
+
+def _sp_distance(model, s):
+    from .hypocentre import SPDistance
+    return SPDistance(model, getattr(s, "moho_vp", 7.6))
+
+
+def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catalogue_dir=None,
+            stations_df=None, inputs=None, vmodel=None):
+    """Every tier the notebooks build, and, with catalogue_dir, the catalogue in the fixed LOTOS and
+    READ_autopick format with the event table, HQ subset and pick accounting. Returns tier summaries."""
+    from . import catalogue_out as CO
+    s = ensure_resolved(s, coords)
+    say = (lambda text: progress(text)) if progress else (lambda text: None)
+    df = load_picks(picks_path)
+    df["_row"] = np.arange(len(df))
+    tiers, raw, summaries = [], {}, []
+    dist = {}
+    if coords:
+        names, d = station_distances(coords)
+        dist = {(a, b): float(d[i, j]) for i, a in enumerate(names) for j, b in enumerate(names)}
+    from .derive import REFERENCE as _REF
+    from .wadati import k_range
+    g = {"vp_min": s.vp_min, "vs_min": s.vs_min, "vp_max": s.vp_max, "e_p": s.e_p, "e_sp": s.e_sp,
+         "sp_limit": s.sp_limit, "wadati_k": k_range(vmodel or _REF), "settings": s,
+         "sp_distance": _sp_distance(vmodel or _REF, s),
+         "source": s.velocity_source, "margin_source": s.margin_source}
+    if coords:
+        from .array_check import local_xy
+        from .derive import REFERENCE, pair_extremes
+        px = pair_extremes(coords, set(df["station"]))
+        if px:
+            g.update({"model": vmodel or REFERENCE, "xy": local_xy(coords), "aperture": px["far"][2], "settings": s,
+                      "near_km": px["far"][2] ** 2 / (8.0 * s.vp_rep * s.e_p)})
+    h = {"min_stations": s.hq_min_stations, "min_phases": s.hq_min_phases, "min_pairs": s.hq_min_pairs,
+         "min_p_conf": s.hq_min_p_conf, "geometric": s.hq_geometric}
+    from . import hypocentre as _hypo
+    hctx = _hypo.setup(coords, s, vmodel or _REF) if coords else None
+    for model in sorted(df["model"].unique()):
+        if stop and stop.is_set():
+            break
+        if s.pickers and model not in s.pickers:
+            continue
+        mdf = df[df["model"] == model]
+        say(f"Associating {model}: {len(mdf):,} picks")
+        unused = {}
+        ev = assign_ids(associate(mdf, s, progress=lambda v, m=model: say(f"Associating {m}: {v[0]:,} of {v[1]:,} P picks"),
+                                  coords=coords, account=unused))
+        if hctx is not None:
+            say(f"Fitting one hypocentre to each {model} event")
+            ev = _hypo.fit_events(ev, hctx, s)
+            if s.hypo_filter == "remove":
+                ev = assign_ids(_hypo.apply_filter(ev, s, unused))
+        if catalogue_dir:
+            say(f"Writing the {model} catalogue")
+            summaries.append(CO.write_picker(str(catalogue_dir), model, ev, mdf, unused, dist, g, h, s.km_per_s,
+                                             blocks=s.blocks))
+        raw[model] = ev
+        tiers.append(write_tier(ev, f"{model}_RAW", out_dir, s))
+        tiers.append(write_tier(hq(ev, s), f"{model}_HQ", out_dir, s))
+    eqt = next((m for m in raw if m.startswith("EQT")), None)
+    pnt = next((m for m in raw if m.startswith("PhaseNet")), None)
+    if eqt and pnt and not (stop and stop.is_set()):
+        say("Building the consensus: EQTransformer picks that PhaseNet agrees with")
+        cons, n_eqt, n_agreed = consensus(read_catalogue(os.path.join(out_dir, f"catalogue_{eqt}_RAW.csv")),
+                                          read_catalogue(os.path.join(out_dir, f"catalogue_{pnt}_RAW.csv")), s)
+        for t in s.class_names:
+            tiers.append(write_tier([e for e in cons if e["type"] == t], f"CONSENSUS_{t.upper()}", out_dir, s))
+        tiers.append(write_tier([e for e in cons if e["type"] != "unclassified"], "CONSENSUS_ALL", out_dir, s))
+        tiers.append(write_tier(hq(cons, s), "CONSENSUS_HQ", out_dir, s))
+        tiers[-1]["agreement"] = f"{n_agreed:,} of {n_eqt:,} EQTransformer picks agreed by PhaseNet within {s.match_s:g} s"
+    pd.DataFrame([{k: v for k, v in t.items() if k != "types"} | {f"n_{k}": v for k, v in t["types"].items()}
+                  for t in tiers]).to_csv(os.path.join(out_dir, "tiers_summary.csv"), index=False)
+    if catalogue_dir:
+        from . import __version__
+        CO.write_stations(str(catalogue_dir), stations_df)
+        CO.write_readme(str(catalogue_dir), {"picks": picks_path, **(inputs or {})}, s, g, h, summaries,
+                        {"workbench": __version__})
+    return tiers

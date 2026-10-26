@@ -1,0 +1,651 @@
+"""Stage 3, Pick: run one or more SeisBench models over every prepared day.
+
+Follows the notebooks (mendeleev_ml_picking, full_continuous_run): PhaseNet and
+EQTransformer with their original weights by default, permissive thresholds of 0.3
+at this stage, one hour at a time, a pick file per hour so a stopped run resumes,
+then one master pick table. Columns match the notebooks:
+
+    model, station, trace_id, phase, time_UTC, confidence
+
+No band-pass before picking: preprocessing is demeaning only. Filters belong to
+the waveform viewer.
+"""
+
+import csv
+import gc
+import glob
+import hashlib
+import json
+import os
+import statistics
+import time
+import warnings
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, timedelta, timezone
+
+import pandas as pd
+
+PAD_S = 30.0
+PICK_COLUMNS = ["model", "station", "trace_id", "phase", "time_UTC", "confidence"]
+SHORT = {"PhaseNet": "PhaseNet", "EQTransformer": "EQT"}
+KNOWN_WEIGHTS = ["original", "volpick", "instance", "stead", "ethz", "scedc"]
+GPU_SPEEDUP_ASSUMED = 10.0
+
+
+PICKERS = [
+    ("PhaseNet", "original", "PhaseNet", "Zhu and Beroza 2019, original weights"),
+    ("EQTransformer", "original", "EQTransformer", "Mousavi et al. 2020, original weights"),
+    ("PhaseNet", "volpick", "VolPick PhaseNet", "PhaseNet retrained on volcano-tectonic and long-period "
+     "earthquakes (Zhong and Tan 2024)"),
+    ("EQTransformer", "volpick", "VolPick EQTransformer", "EQTransformer retrained on the same volcanic data"),
+    ("PhaseNO", "authors", "PhaseNO", "Phase Neural Operator, picks all stations jointly (Sun et al. 2023). Needs "
+     "station coordinates; its authors' 1 Hz high-pass and threshold 0.3. Slow without a GPU"),
+    ("EdgePhase", "authors", "EdgePhase", "EQTransformer with a graph layer between stations (Feng et al. 2022). "
+     "Needs station coordinates; its authors' 1 to 45 Hz band-pass and threshold 0.05"),
+]
+MULTISTATION = {"PhaseNO", "EdgePhase"}
+
+# Starting thresholds, P and S: the authors' operating values as written in
+# mutnovsky_picking_new_pickers.ipynb (VolPick from the weights' own metadata), 0.3 for the
+# original PhaseNet and EQTransformer as in the Mendeleev notebooks. Every one can be changed.
+DEFAULT_THRESH = {("PhaseNet", "original"): (0.30, 0.30), ("EQTransformer", "original"): (0.30, 0.30),
+                  ("PhaseNet", "volpick"): (0.39, 0.39), ("EQTransformer", "volpick"): (0.22, 0.22),
+                  ("PhaseNO", "authors"): (0.30, 0.30), ("EdgePhase", "authors"): (0.05, 0.05)}
+
+
+def thresholds(m):
+    """(P, S) threshold of one picker entry."""
+    p0, s0 = DEFAULT_THRESH.get((m["model"], m["weights"]), (0.30, 0.30))
+    return float(m.get("p", p0)), float(m.get("s", s0))
+
+
+def model_label(model, weights):
+    if model in MULTISTATION:
+        return model
+    if weights == "volpick":
+        return "VolPick-" + SHORT.get(model, model)
+    return SHORT.get(model, model) + ("" if weights == "original" else f"-{weights}")
+
+
+def default_models():
+    return [{"model": "PhaseNet", "weights": "original"},
+            {"model": "EQTransformer", "weights": "original"}]
+
+
+@dataclass
+class PickSettings:
+    models: list = field(default_factory=default_models)
+    device: str = "auto"
+    prepared: str = "day"
+    date_from: str = ""
+    date_to: str = ""
+
+    @classmethod
+    def from_json(cls, d):
+        d = dict(d or {})
+        s = cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        if not s.models:
+            s.models = default_models()
+        s.models = [dict(m) for m in s.models]
+        for m in s.models:            # settings saved before thresholds were per picker
+            if "p" not in m and "p_threshold" in d:
+                m["p"], m["s"] = float(d["p_threshold"]), float(d.get("s_threshold", d["p_threshold"]))
+        return s
+
+    def threshold_of(self, label):
+        for m in self.models:
+            if model_label(m["model"], m["weights"]) == label:
+                return thresholds(m)
+        return 0.3, 0.3
+
+    @property
+    def lowest_threshold(self):
+        return min((min(thresholds(m)) for m in self.models), default=0.3)
+
+    def to_json(self):
+        return asdict(self)
+
+    @property
+    def labels(self):
+        return [model_label(m["model"], m["weights"]) for m in self.models]
+
+    @property
+    def tag(self):
+        parts = []
+        for m in self.models:
+            pt, st = thresholds(m)
+            th = f"{pt:g}" if pt == st else f"{pt:g}-{st:g}"
+            parts.append(model_label(m["model"], m["weights"]) + th)
+        return "+".join(parts)
+
+
+# ---------------------------------------------------------------- verdicts
+
+def verdict(rate):
+    if rate is None:
+        return "too little data", "Too little data to judge."
+    if rate < 100:
+        return "plausible", "Plausible."
+    if rate <= 400:
+        return "high", "High, check the waveforms."
+    return ("not credible", "Not credible. One pick every 3.5 minutes per station is not "
+            "seismicity. Raise the threshold.")
+
+
+def rate_table(picks, coverage_s, day):
+    """picks: DataFrame for one day; coverage_s: {station: seconds}. One row per model and station."""
+    rows = []
+    models = sorted(picks["model"].unique()) if len(picks) else []
+    for m in models:
+        pm = picks[picks["model"] == m]
+        for sta in sorted(set(pm["station"]) | set(coverage_s)):
+            ps = pm[pm["station"] == sta]
+            p, s = int((ps["phase"] == "P").sum()), int((ps["phase"] == "S").sum())
+            secs = coverage_s.get(sta, 0.0)
+            rate = (p + s) * 86400.0 / secs if secs >= 3600 else None
+            rows.append({"day": day, "model": m, "station": sta, "p_picks": p, "s_picks": s,
+                         "picks": p + s, "hours_of_data": round(secs / 3600, 2),
+                         "picks_per_day": "" if rate is None else round(rate, 1),
+                         "verdict": verdict(rate)[0]})
+    return rows
+
+
+def headlines(rows):
+    out = {}
+    for m in sorted({r["model"] for r in rows}):
+        known = [r["picks_per_day"] for r in rows if r["model"] == m and r["picks_per_day"] != ""]
+        if not known:
+            continue
+        med = statistics.median(known)
+        out[m] = {"median": med, "label": verdict(med)[0], "text": verdict(med)[1],
+                  "stations": len(known),
+                  "not_credible": [r["station"] for r in rows if r["model"] == m and r["verdict"] == "not credible"],
+                  "high": [r["station"] for r in rows if r["model"] == m and r["verdict"] == "high"]}
+    return out
+
+
+def threshold_sweep(picks, start=0.3, stop=0.95, step=0.05):
+    """Picks surviving each threshold, per model and phase (iturup_picking, section 8)."""
+    rows = []
+    t = start
+    while t <= stop + 1e-9:
+        for (m, ph), g in picks.groupby(["model", "phase"]):
+            rows.append({"threshold": round(t, 2), "model": m, "phase": ph,
+                         "picks": int((g["confidence"] >= t).sum())})
+        t += step
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------- device and models
+
+def device_info():
+    try:
+        import torch
+    except Exception as exc:
+        return {"torch": None, "cuda": False, "name": "", "error": f"{type(exc).__name__}: {exc}"}
+    cuda = bool(torch.cuda.is_available())
+    return {"torch": torch.__version__, "cuda": cuda,
+            "name": torch.cuda.get_device_name(0) if cuda else "", "error": ""}
+
+
+def device_text(info):
+    if info["torch"] is None:
+        return "PyTorch is not installed, so nothing can be picked. " + info["error"]
+    if info["cuda"]:
+        return f"GPU found: {info['name']}. PyTorch {info['torch']}."
+    return f"No GPU found. PyTorch {info['torch']} will run on the CPU."
+
+
+def load_model(model, weights, device="auto"):
+    if model in MULTISTATION:
+        from . import multistation
+        net = multistation.load(model, device)
+        net.multistation = model
+        return net
+    import seisbench
+    import seisbench.models as sbm
+    import torch
+    cls = getattr(sbm, model)
+    try:
+        m = cls.from_pretrained(weights)
+    except Exception as exc:
+        raise RuntimeError(
+            f"Could not load {model} weights '{weights}'. If this computer is offline, connect "
+            f"once to download them; they are then kept in {seisbench.cache_root}. "
+            f"({type(exc).__name__}: {exc})")
+    if device == "cuda" or (device == "auto" and torch.cuda.is_available()):
+        m.cuda()
+    m.eval()
+    return m
+
+
+def load_models(settings, cache=None):
+    cache = cache if cache is not None else {}
+    out = []
+    for spec in settings.models:
+        key = (spec["model"], spec["weights"], settings.device)
+        if key not in cache:
+            cache[key] = load_model(spec["model"], spec["weights"], settings.device)
+        out.append((model_label(spec["model"], spec["weights"]), cache[key]))
+    return out, cache
+
+
+# ---------------------------------------------------------------- prepared data
+
+STEP = {"day": 86400, "hour": 3600, "30min": 1800, "direct": 86400}
+
+
+def prepared_units(project, chunk):
+    path = project.dir / "01_prepared" / chunk / "units.csv"
+    if not path.exists():
+        return []
+    with open(path, newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    if chunk == "direct":                  # no files: the raw data is read through plan.json
+        if not (path.parent / "plan.json").exists():
+            return []
+        out = []
+        for r in rows:
+            if int(r.get("traces") or 0) > 0:
+                a = datetime.fromisoformat(r["unit"][:10]).replace(tzinfo=timezone.utc).timestamp()
+                out.append({"unit": r["unit"], "path": None, "day": r["unit"][:10], "start": a, "end": a + 86400,
+                            "stations": int(r.get("stations") or 0)})
+        return out
+    out = []
+    for r in rows:
+        f = project.dir / "01_prepared" / chunk / r["file"]
+        if r.get("file") and int(r.get("traces") or 0) > 0 and f.exists():
+            d0 = datetime.fromisoformat(r["unit"][:10]).replace(tzinfo=timezone.utc).timestamp()
+            a = d0 if chunk == "day" else d0 + int(r["unit"][11:13]) * 3600 + int(r["unit"][13:15]) * 60
+            out.append({"unit": r["unit"], "path": f, "day": r["unit"][:10], "start": a,
+                        "end": a + STEP[chunk], "stations": int(r.get("stations") or 0)})
+    return out
+
+
+def prepared_sets(project):
+    out = {}
+    for chunk in ("day", "hour", "30min", "direct"):
+        units = prepared_units(project, chunk)
+        if units:
+            out[chunk] = sorted({u["day"] for u in units})
+    return out
+
+
+def files_for(units, w0, w1):
+    return [u["path"] for u in units if u["start"] < w1 and u["end"] > w0]
+
+
+def read_prepared(project, chunk, a, b, stations=None, units=None):
+    """A window of prepared data: from the prepared files, or made from the raw files through the plan."""
+    if chunk == "direct":
+        from .prepare import direct_view
+        return direct_view(project).read(a, b, stations)
+    units = units if units is not None else prepared_units(project, chunk)
+    return read_window(files_for(units, a, b), a, b, stations)
+
+
+def read_window(files, a, b, stations=None):
+    from obspy import Stream
+    st = Stream()
+    from .fastmseed import read_range
+    for f in files:
+        st += read_range(f, a, b, stations)
+    if len(st):
+        st.merge(method=1, fill_value=None)
+        st = st.split()
+    return st
+
+
+def classify_kwargs(model_obj, label, settings):
+    pt, st = settings.threshold_of(label)
+    kw = {"P_threshold": pt, "S_threshold": st}
+    if label == "VolPick-EQT":
+        kw.update(detection_threshold=0.10, overlap=5500)   # the authors' recommendation, as in the notebook
+    return kw
+
+
+def run_model(label, model_obj, st, w0, w1, settings, coords, pad=PAD_S):
+    """Picks as (station, trace_id, phase, epoch, confidence), with peaks inside [w0, w1)."""
+    kind = getattr(model_obj, "multistation", None)
+    if kind:
+        from . import multistation as M
+        if len(coords) < 2:
+            return []
+        fn = M.pick_phaseno if kind == "PhaseNO" else M.pick_edgephase
+        net = next((tr.stats.network for tr in st), "")
+        return [(sta, f"{net}.{sta}.", ph, t, conf)
+                for sta, ph, t, conf in fn(model_obj, st, coords, w0, w1, pad, thresh=settings.threshold_of(label))]
+    kw_p, kw_s = settings.threshold_of(label)
+    out = model_obj.classify(st, **classify_kwargs(model_obj, label, settings))
+    rows = []
+    for pk in (out.picks if hasattr(out, "picks") else out):
+        t = pk.peak_time.timestamp
+        thr = kw_p if pk.phase == "P" else kw_s
+        if w0 <= t < w1 and pk.peak_value is not None and pk.peak_value >= thr:
+            rows.append((pk.trace_id.split(".")[1], pk.trace_id, pk.phase, t, float(pk.peak_value)))
+    return rows
+
+
+def is_memory_error(exc):
+    """True for Python's MemoryError and PyTorch's out-of-memory errors."""
+    if isinstance(exc, MemoryError):
+        return True
+    text = str(exc).lower()
+    return isinstance(exc, RuntimeError) and any(k in text for k in (
+        "not enough memory", "out of memory", "bad_alloc", "cannot allocate", "defaultcpuallocator"))
+
+
+def pick_hour(label, model_obj, st, w0, w1, settings, coords, note=None):
+    """One picker on one hour. If memory runs short, free it and pick the hour again on smaller and
+    smaller groups of stations, rather than stopping the run. note(text) records each fallback."""
+    from obspy import Stream
+    try:
+        return run_model(label, model_obj, st, w0, w1, settings, coords)
+    except Exception as exc:
+        if not is_memory_error(exc):
+            raise
+    stations = sorted({tr.stats.station for tr in st})
+    multi = getattr(model_obj, "multistation", None)
+    size = max(1, len(stations) // 2)
+    while True:
+        gc.collect()
+        try:
+            rows = []
+            for i in range(0, len(stations), size):
+                group = set(stations[i:i + size])
+                sub = Stream([tr for tr in st if tr.stats.station in group])
+                rows += run_model(label, model_obj, sub, w0, w1, settings,
+                                  {k: v for k, v in coords.items() if k in group} if multi else coords)
+            if note:
+                note(f"memory ran short; {label} picked in groups of {size} of {len(stations)} stations"
+                     + (" (a multi-station picker, so its picks may differ slightly from one pass)" if multi else ""))
+            return rows
+        except Exception as exc:
+            if not is_memory_error(exc) or size == 1:
+                raise
+            size = max(1, size // 2)
+
+
+def coverage_seconds(st, w0, w1):
+    per = {}
+    for tr in st:
+        a = max(tr.stats.starttime.timestamp, w0)
+        b = min(tr.stats.endtime.timestamp + tr.stats.delta, w1)
+        if b > a:
+            key = (tr.stats.station, tr.stats.channel)
+            per[key] = per.get(key, 0.0) + (b - a)
+    out = {}
+    for (sta, _), secs in per.items():
+        out[sta] = max(out.get(sta, 0.0), secs)
+    return out
+
+
+def _hash(obj):
+    return hashlib.sha1(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def day_list(settings, units):
+    days = sorted({u["day"] for u in units})
+    if settings.date_from:
+        days = [d for d in days if d >= settings.date_from]
+    if settings.date_to:
+        days = [d for d in days if d <= settings.date_to]
+    return days
+
+
+# ---------------------------------------------------------------- speed
+
+def measure_speed(project, settings, minutes=10, max_stations=3, cache=None, coords=None):
+    """Seconds per station-hour for each model, measured on the user's own prepared data."""
+    warnings.filterwarnings("ignore")
+    units = prepared_units(project, settings.prepared)
+    days = day_list(settings, units) or sorted({u["day"] for u in units})
+    if not days:
+        raise RuntimeError("Nothing prepared yet.")
+    models, cache = load_models(settings, cache)
+    d0 = datetime.fromisoformat(days[0]).replace(tzinfo=timezone.utc).timestamp()
+    st = None
+    for h in range(24):
+        w0 = d0 + h * 3600
+        st = read_prepared(project, settings.prepared, w0, w0 + minutes * 60, units=units)
+        if len(st):
+            break
+    if st is None or not len(st):
+        raise RuntimeError("No data found to measure with.")
+    have = sorted({tr.stats.station for tr in st})
+    graph = [x for x in have if coords and x in coords]
+    multi = any(m["model"] in MULTISTATION for m in settings.models)
+    stations = (graph if multi and len(graph) >= 2 else have)[:max(max_stations, 3 if multi else max_stations)]
+    st = type(st)([tr for tr in st if tr.stats.station in stations])
+    st.detrend("demean")
+    per = {}
+    w0 = st[0].stats.starttime.timestamp
+    w1 = min(tr.stats.endtime.timestamp for tr in st)
+    for label, m in models:
+        run_model(label, m, st.copy(), w0, w1, settings, coords or {}, pad=0)
+        t0 = time.monotonic()
+        run_model(label, m, st.copy(), w0, w1, settings, coords or {}, pad=0)
+        per[label] = (time.monotonic() - t0) / (len(stations) * minutes / 60.0)
+    dev = "cuda" if next(models[0][1].parameters()).is_cuda else "cpu"
+    return {"per_model": per, "seconds_per_station_hour": sum(per.values()), "device": dev,
+            "cache": cache}
+
+
+def _fmt_duration(s):
+    if s < 90:
+        return f"{s:.0f} seconds"
+    if s < 5400:
+        return f"{s / 60:.0f} minutes"
+    return f"{s / 3600:.1f} hours"
+
+
+def estimate_text(measured, n_stations, n_days, info, model_names):
+    one = measured["seconds_per_station_hour"] * n_stations * 24
+    full = one * n_days
+    stations = f"{n_stations} station{'s' if n_stations != 1 else ''}"
+    whole = (f"All {n_days} prepared days would be about {_fmt_duration(full)}." if n_days > 1
+             else "One day is prepared.")
+    base = f"One day, {stations}, {model_names}: about {_fmt_duration(one)}. {whole}"
+    if measured["device"] == "cuda":
+        return base + " Measured on this machine's GPU."
+    return (base + f" Measured on this machine's CPU. With a GPU: perhaps about "
+            f"{_fmt_duration(full / GPU_SPEEDUP_ASSUMED)}, assuming a GPU is about "
+            f"{GPU_SPEEDUP_ASSUMED:.0f} times faster; that part is not measured here.")
+
+
+# ---------------------------------------------------------------- the run
+
+class PickRun:
+    def __init__(self, project, settings, progress=None, stop=None, cache=None, coords=None):
+        self.p = project
+        self.s = settings
+        self.coords = coords or {}
+        self.progress = progress
+        self.stop = stop
+        self.cache = cache if cache is not None else {}
+        self.out_dir = project.dir / "02_picks" / settings.tag
+        self.hours_dir = self.out_dir / "hours"
+        self.done_path = project.logs / "done_pick.txt"
+
+    def _done(self):
+        done = {}
+        if self.done_path.exists():
+            for line in self.done_path.read_text(encoding="utf-8").splitlines():
+                parts = line.split("\t")
+                if len(parts) >= 3:
+                    done[(parts[0], parts[1])] = parts[2]
+        return done
+
+    def plan(self):
+        units = prepared_units(self.p, self.s.prepared)
+        days = day_list(self.s, units)
+        key = {k: v for k, v in self.s.to_json().items() if k not in ("date_from", "date_to", "device")}
+        hours = []
+        for day in days:
+            d0 = datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp()
+            for h in range(24):
+                w0, w1 = d0 + h * 3600, d0 + (h + 1) * 3600
+                if not files_for(units, w0, w1):
+                    continue
+                if self.s.prepared == "direct":
+                    from .prepare import direct_view
+                    if not direct_view(self.p).covers(w0, w1):
+                        continue
+                files = files_for(units, w0 - PAD_S, w1 + PAD_S)
+                if self.s.prepared == "direct":
+                    from .prepare import direct_view
+                    fp = ["direct", direct_view(self.p).fingerprint]
+                else:
+                    fp = [(str(f.relative_to(self.p.dir)), f.stat().st_size, f.stat().st_mtime_ns) for f in files]
+                hid = datetime.fromtimestamp(w0, tz=timezone.utc).strftime("%Y-%m-%d-%H")
+                hours.append((hid, w0, w1, files, _hash({"s": key, "files": fp})))
+        return hours
+
+    def run(self):
+        warnings.filterwarnings("ignore")
+        self.hours_dir.mkdir(parents=True, exist_ok=True)
+        done = self._done()
+        hours = self.plan()
+        if not hours:
+            raise RuntimeError("No prepared data in that date range.")
+        todo = [h for h in hours if done.get((self.s.tag, h[0])) != h[4]
+                or not (self.hours_dir / f"picks_{h[0]}.csv").exists()]
+        snap = self.p.snapshot("pick", {"pick_settings": self.s.to_json(), "hours_planned": len(hours)})
+        models = []
+        if todo:
+            models, self.cache = load_models(self.s, self.cache)
+            if self.coords and any(lbl.startswith("PhaseNO") for lbl, _ in models):
+                from .multistation import phaseno_notes
+                notes = phaseno_notes(self.coords)
+                if notes:
+                    self.p.log_errors("pick", [{"path": "PhaseNO", "error": n} for n in notes])
+        t0, stopped, n_run = time.monotonic(), False, 0
+        for i, (hid, w0, w1, files, hsh) in enumerate(todo, 1):
+            if self.stop and self.stop.is_set():
+                stopped = True
+                break
+            st = read_prepared(self.p, self.s.prepared, w0 - PAD_S, w1 + PAD_S) if self.s.prepared == "direct" \
+                else read_window(files, w0 - PAD_S, w1 + PAD_S)
+            rows, cov = [], {}
+            if len(st):
+                cov = coverage_seconds(st, w0, w1)
+                st.detrend("demean")
+                notes = []
+                for label, model in models:
+                    for sta, tid, ph, t, conf in pick_hour(label, model, st, w0, w1, self.s, self.coords,
+                                                           note=notes.append):
+                        rows.append({"model": label, "station": sta, "trace_id": tid, "phase": ph,
+                                     "time_UTC": datetime.fromtimestamp(t, tz=timezone.utc).strftime(
+                                         "%Y-%m-%dT%H:%M:%S.%f"),
+                                     "confidence": round(conf, 4)})
+                if notes:
+                    self.p.log_errors("pick", [{"path": hid, "error": n} for n in notes])
+            del st
+            gc.collect()                                   # release the hour before the next one
+            from .safeio import append_line, to_csv, write_text
+            to_csv(pd.DataFrame(rows, columns=PICK_COLUMNS), self.hours_dir / f"picks_{hid}.csv", index=False)
+            write_text(self.hours_dir / f"coverage_{hid}.json", json.dumps(cov))
+            append_line(self.done_path, f"{self.s.tag}\t{hid}\t{hsh}")      # only now is the hour done
+            n_run += 1
+            if self.progress:
+                el = time.monotonic() - t0
+                self.progress({"hour": hid, "n": i, "total": len(todo), "elapsed": el,
+                               "left": el / i * (len(todo) - i), "picks": len(rows),
+                               "skipped": len(hours) - len(todo)})
+        master = self.write_master()
+        result = {"hours_run": n_run, "hours_planned": len(hours),
+                  "hours_already_done": len(hours) - len(todo), "stopped": stopped,
+                  "took_s": round(time.monotonic() - t0, 1), "master": str(master),
+                  "picks": int(self.count(master))}
+        data = json.loads(snap.read_text(encoding="utf-8"))
+        data["result"] = result
+        snap.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        return result
+
+    @staticmethod
+    def count(path):
+        if not os.path.exists(path):
+            return 0
+        with open(path, encoding="utf-8") as fh:
+            return max(0, sum(1 for _ in fh) - 1)
+
+    def write_master(self):
+        """One table of every pick, as the notebooks' all_picks.csv, plus per-day rates."""
+        frames = []
+        for f in sorted(glob.glob(str(self.hours_dir / "picks_*.csv"))):
+            try:
+                d = pd.read_csv(f, dtype={"station": str, "trace_id": str})
+            except Exception:
+                continue
+            if len(d):
+                frames.append(d)
+        allp = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=PICK_COLUMNS)
+        allp = allp.sort_values("time_UTC").reset_index(drop=True)
+        master = self.out_dir / "all_picks.csv"
+        tmp = master.with_suffix(".tmp")
+        allp.to_csv(tmp, index=False)
+        os.replace(tmp, master)
+        self.write_rates(allp)
+        return master
+
+    def write_rates(self, allp):
+        cov_by_day = {}
+        for f in glob.glob(str(self.hours_dir / "coverage_*.json")):
+            day = os.path.basename(f)[9:19]
+            for sta, secs in json.loads(open(f, encoding="utf-8").read()).items():
+                cov_by_day.setdefault(day, {})
+                cov_by_day[day][sta] = cov_by_day[day].get(sta, 0.0) + secs
+        rows = []
+        if len(allp):
+            allp = allp.assign(day=allp["time_UTC"].str[:10])
+        for day in sorted(cov_by_day):
+            sub = allp[allp["day"] == day] if len(allp) else allp
+            rows += rate_table(sub, cov_by_day[day], day)
+        pd.DataFrame(rows).to_csv(self.out_dir / "rates_per_day.csv", index=False)
+        return rows
+
+
+def load_result(project, settings):
+    out_dir = project.dir / "02_picks" / settings.tag
+    master = out_dir / "all_picks.csv"
+    rates = out_dir / "rates_per_day.csv"
+    if not master.exists():
+        return None
+    allp = pd.read_csv(master, dtype={"station": str, "trace_id": str})
+    rows = pd.read_csv(rates).to_dict("records") if rates.exists() and rates.stat().st_size > 2 else []
+    for r in rows:
+        if isinstance(r.get("picks_per_day"), float) and r["picks_per_day"] != r["picks_per_day"]:
+            r["picks_per_day"] = ""
+    return {"picks": allp, "rates": rows, "master": str(master), "tag": settings.tag}
+
+
+def summarise_days(rows):
+    """Across days: per model and station, the median picks per day."""
+    if not rows:
+        return [], {}
+    df = pd.DataFrame(rows)
+    df = df[df["picks_per_day"] != ""].copy()
+    if not len(df):
+        return [], {}
+    df["picks_per_day"] = df["picks_per_day"].astype(float)
+    per = (df.groupby(["model", "station"])
+             .agg(days=("day", "nunique"), picks=("picks", "sum"), picks_per_day=("picks_per_day", "median"))
+             .reset_index())
+    per["verdict"] = [verdict(r)[0] for r in per["picks_per_day"]]
+    out = per.to_dict("records")
+    return out, headlines([{**r, "picks_per_day": r["picks_per_day"]} for r in out])
+
+
+def days_between(span):
+    if not span:
+        return 0
+    a = datetime.fromtimestamp(span[0], tz=timezone.utc).date()
+    b = datetime.fromtimestamp(span[1] - 1, tz=timezone.utc).date()
+    return (b - a).days + 1
+
+
+__all__ = ["PickSettings", "PickRun", "measure_speed", "estimate_text", "device_info", "device_text",
+           "verdict", "rate_table", "headlines", "threshold_sweep", "prepared_sets", "prepared_units",
+           "load_result", "summarise_days", "days_between", "model_label", "KNOWN_WEIGHTS", "PICKERS",
+           "MULTISTATION", "run_model", "DEFAULT_THRESH", "thresholds", "read_prepared",
+           "files_for", "read_window", "date", "timedelta"]

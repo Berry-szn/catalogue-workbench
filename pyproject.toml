@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "catalogue-workbench"
+dynamic = ["version"]
+description = "From a folder of raw MiniSEED to a checked earthquake catalogue, with every limit derived from the array and the velocity model"
+readme = "README.md"
+license = {text = "GPL-3.0-or-later"}
+requires-python = ">=3.10"
+authors = [{name = "Akinrinsola Joshua Agbelusi", email = "Akinrinsola.Agbelusi@skoltech.ru"}]
+keywords = ["seismology", "earthquake catalogue", "phase picking", "phase association", "volcano seismology", "MiniSEED"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Intended Audience :: Science/Research",
+]
+dependencies = [
+    "numpy>=1.24", "pandas>=2.0", "scipy>=1.10", "obspy>=1.4", "matplotlib>=3.7", "openpyxl>=3.1", "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.5"]
+pickers = ["seisbench>=0.7", "torch>=2.0"]
+locate = ["pyocto"]
+all = ["PySide6>=6.5", "seisbench>=0.7", "torch>=2.0", "pyocto"]
+test = ["pytest>=7", "pyflakes"]
+
+[project.scripts]
+catalogue-workbench = "workbench.cli:main"
+
+[project.gui-scripts]
+catalogue-workbench-gui = "workbench.gui.app:main"
+
+[project.urls]
+Homepage = "https://berry-szn.github.io"
+
+[tool.setuptools.dynamic]
+version = {attr = "workbench.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["workbench*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

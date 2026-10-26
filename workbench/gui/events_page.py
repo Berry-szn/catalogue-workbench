@@ -1,0 +1,757 @@
+"""Stage 4, Events: picks into events with the notebooks' associator."""
+
+import glob
+import os
+
+import numpy as np
+import pandas as pd
+from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+                               QLineEdit, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSplitter,
+                               QTableWidget,
+                               QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt
+
+from ..associate import (CLASS_PRESETS, AssocSettings, chance_test, coords_from, load_picks,
+                         read_catalogue, run_all)
+from . import workers
+from .common import MUTED, FigurePane, dspin, fill_table, hint, ispin, style_axes, TYPE_COLOURS, show_error
+
+
+def pick_runs(project):
+    """[(label, path to all_picks.csv)] for every pick run on disk, newest first."""
+    out = []
+    for f in sorted(glob.glob(str(project.dir / "02_picks" / "*" / "all_picks.csv")),
+                    key=os.path.getmtime, reverse=True):
+        out.append((os.path.basename(os.path.dirname(f)), f))
+    return out
+
+
+class EventsPage(QWidget):
+    def __init__(self, window):
+        super().__init__()
+        self.main = window
+        self.project = None
+        self.settings = AssocSettings()
+        self.coords = {}
+        self.stations_df = None
+        self._filling = False
+        self._build()
+
+    def _build(self):
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 8)
+        self.header = hint("")
+        lay.addWidget(self.header)
+        split = QSplitter(Qt.Horizontal)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        left = QWidget()
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 8, 0)
+        box = QGroupBox("Settings")
+        form = QFormLayout(box)
+        self.source = QComboBox()
+        form.addRow("Picks", self.source)
+        self.picker_row = QWidget()
+        self.picker_lay = QHBoxLayout(self.picker_row)
+        self.picker_lay.setContentsMargins(0, 0, 0, 0)
+        self.picker_boxes = {}
+        form.addRow("Build events for", self.picker_row)
+        self.dedup = dspin(0, 10, 1.0, 0.1, 1, " s")
+        self.mode = QComboBox()
+        self.mode.addItem("From the station geometry", "array")
+        self.mode.addItem("Fixed", "fixed")
+        self.coinc = dspin(1, 120, 15.0, 1, 1, " s")
+        self.model = QComboBox()
+        self.model_btn = QPushButton("Load a model file...")
+        self.vp_rep = dspin(0, 9, 0.0, 0.05, 2, " km/s")
+        self.vs_rep = dspin(0, 6, 0.0, 0.05, 2, " km/s")
+        for w in (self.vp_rep, self.vs_rep):
+            w.setSpecialValueText("from the model")
+        self.pairwise = QCheckBox("Enforce the P limit while grouping (otherwise flag only)")
+        self.geometry_note = QLabel("")
+        self.geometry_note.setWordWrap(True)
+        self.swin = dspin(0, 600, 0.0, 1, 1, " s")
+        self.swin.setSpecialValueText("derived")
+        self.min_sta = ispin(2, 50, 3)
+        self.min_ph = ispin(2, 100, 3)
+        self.min_s = ispin(0, 50, 1)
+        form.addRow("Merge duplicates within", self.dedup)
+        form.addRow("Event window", self.mode)
+        form.addRow("Fixed window", self.coinc)
+        mrow = QHBoxLayout()
+        mrow.addWidget(self.model, 1)
+        mrow.addWidget(self.model_btn)
+        form.addRow("Velocity model", mrow)
+        form.addRow("Representative Vp", self.vp_rep)
+        form.addRow("Representative Vs", self.vs_rep)
+        self.rep_depth = dspin(0, 200, 0.0, 1, 1, " km")
+        self.rep_depth.setSpecialValueText("the whole crust")
+        form.addRow("Average the crust down to", self.rep_depth)
+        form.addRow("", hint("Representative velocities turn S minus P into distance and widen the S search. Averaging "
+                             "the whole crust suits deep or regional events; shallow local events sample only the top "
+                             "few kilometres, so give that depth, or state the velocities."))
+        form.addRow("", self.pairwise)
+        self.sp_test = QCheckBox("Drop an S pick whose S minus P no single source could give")
+        form.addRow("", self.sp_test)
+        self.sp_mode = QComboBox()
+        self.sp_mode.addItem("Constant Vp/Vs: d x (1/slowest S - 1/fastest P)", "ratio")
+        self.sp_mode.addItem("Any velocity structure: d x (1/slowest S + 1/slowest P)", "strict")
+        form.addRow("S minus P limit", self.sp_mode)
+        form.addRow("", self.geometry_note)
+        form.addRow("", hint("Two stations d km apart see one earthquake's P at most d / slowest P speed "
+                             "apart, wherever it is. The furthest pair sets the window. With the pair check, a "
+                             "pick no single source could explain is left to start the next event, so two "
+                             "earthquakes inside one window are split."))
+        form.addRow("Look for S up to", self.swin)
+        form.addRow("", hint("Derived unless a value is typed: the largest class boundary plus the most S minus P "
+                             "can vary across the array, plus the S minus P margin. See the lines above."))
+        form.addRow("Minimum stations", self.min_sta)
+        form.addRow("Minimum picks", self.min_ph)
+        form.addRow("Minimum S picks", self.min_s)
+        self.preset = QComboBox()
+        self.preset.addItems(list(CLASS_PRESETS))
+        self.preset.addItem("Custom")
+        form.addRow("Event types", self.preset)
+        self.classes = QLineEdit()
+        form.addRow("", self.classes)
+        form.addRow("", hint("Name and upper S minus P limit in seconds, the last with no limit, e.g. "
+                             "local 5, regional 25, far"))
+        self.match = dspin(0.1, 10, 2.0, 0.1, 1, " s")
+        form.addRow("Consensus: agree within", self.match)
+        self.hq_types = QLineEdit()
+        self.hq_sta = ispin(2, 50, 4)
+        self.hq_ph = ispin(2, 100, 5)
+        form.addRow("HQ: types", self.hq_types)
+        form.addRow("HQ: minimum stations", self.hq_sta)
+        form.addRow("HQ: minimum picks", self.hq_ph)
+        self.hq_pairs = ispin(0, 50, 3)
+        self.hq_pconf = dspin(0.0, 1.0, 0.5, 0.05, 2)
+        self.hq_geo = QCheckBox("HQ events must pass both geometric limits")
+        form.addRow("HQ: stations with P and S", self.hq_pairs)
+        form.addRow("HQ: mean P confidence", self.hq_pconf)
+        form.addRow("", self.hq_geo)
+        ll.addWidget(box)
+
+        gbox = QGroupBox("Geometric consistency, flagged on every event")
+        gl = QFormLayout(gbox)
+        self.e_p = dspin(0, 5, 0.47, 0.01, 2, " s")
+        self.e_sp = dspin(0, 10, 1.51, 0.01, 2, " s")
+        gl.addRow("Margin, P limit", self.e_p)
+        gl.addRow("Margin, S minus P limit", self.e_sp)
+        self.arr_min = ispin(4, 50, 4)
+        self.arr_conf = dspin(0.5, 0.999, 0.99, 0.01, 3)
+        self.arr_ratio = dspin(0.01, 1.0, 0.125, 0.005, 3)
+        self.moho = dspin(5.0, 9.0, 7.6, 0.1, 2, " km/s")
+        gl.addRow("Array check: stations at least", self.arr_min)
+        gl.addRow("Array check: confidence", self.arr_conf)
+        gl.addRow("Array check: too near when a/(8D) is above", self.arr_ratio)
+        gl.addRow("The crust ends at a layer of", self.moho)
+        self.wad_min = ispin(3, 50, 3)
+        self.wad_conf = dspin(0.5, 0.999, 0.99, 0.01, 3)
+        self.wad_margin = dspin(0.0, 1.0, 0.0, 0.01, 2)
+        gl.addRow("Wadati check: stations with P and S at least", self.wad_min)
+        gl.addRow("Wadati check: confidence", self.wad_conf)
+        gl.addRow("Wadati check: Vp/Vs margin either side of the model", self.wad_margin)
+        self.hypo_mode = QComboBox()
+        self.hypo_mode.addItem("Flag events that no single source fits", "flag")
+        self.hypo_mode.addItem("Remove events that no single source fits, and misfitting picks", "remove")
+        self.hypo_conf = dspin(0.5, 0.999, 0.99, 0.01, 3)
+        gl.addRow("Hypocentre check", self.hypo_mode)
+        gl.addRow("Hypocentre check: confidence", self.hypo_conf)
+        gl.addRow("", hint("The Wadati check fits S minus P against P time for each event: one source in constant "
+                           "Vp/Vs gives a straight line whose slope is Vp/Vs - 1 and which meets zero at the origin "
+                           "time. Picks grouped by chance have no reason to line up. Needs no location."))
+        gl.addRow("", hint("The array check fits a plane wave to each event's P picks and compares its apparent velocity "
+                           "with the model's first P from the distance S minus P implies. Curvature across the recording "
+                           "stations is added to the scatter it allows; 0.125 means the source must be at least one "
+                           "recorded width away. Stated choices, shown in the run card."))
+        gl.addRow("", hint("For any two stations d km apart: their P picks differ by at most d / slowest P speed + "
+                           "margin, and their S minus P times by at most d (1 / slowest S - 1 / fastest P) + margin. "
+                           "Speeds from the shallowest layer of the velocity model (slowest P is set above). Margins "
+                           "carried over from the Mutnovsky-Gorely comparison with manual picks, not measured here."))
+        ll.addWidget(gbox)
+        self.blocks = QCheckBox("Also write the blocks version of each file (a blank row between events)")
+        ll.addWidget(self.blocks)
+        cbox = QGroupBox("Are they more than chance?")
+        cl = QFormLayout(cbox)
+        self.chance_model = QComboBox()
+        cl.addRow("Picks of", self.chance_model)
+        self.chance_btn = QPushButton("Run the chance test")
+        self.chance_btn.clicked.connect(self.start_chance)
+        cl.addRow("", self.chance_btn)
+        self.chance_text = QLabel("")
+        self.chance_text.setWordWrap(True)
+        cl.addRow("", self.chance_text)
+        cl.addRow("", hint("Each station's picks are shifted by its own whole number of days, keeping the "
+                           "time-of-day pattern of noise, and grouped again with the same settings, ten times. "
+                           "Real earthquakes cannot survive the shift; chance coincidences can. Needs three or "
+                           "more days of picks. " +
+                           "It is an estimate: it undercounts false events from noise that is coherent across "
+                           "stations (wind, tremor), and overcounts a little because real picks are shifted too."))
+        ll.addWidget(cbox)
+        vbox = QGroupBox("Check the array against located events")
+        vl = QFormLayout(vbox)
+        self.val_model = QComboBox()
+        vl.addRow("Events of", self.val_model)
+        self.val_btn = QPushButton("Choose a catalogue of located events...")
+        self.val_btn.clicked.connect(self.start_validation)
+        vl.addRow("", self.val_btn)
+        self.val_text = QLabel("")
+        self.val_text.setWordWrap(True)
+        vl.addRow("", self.val_text)
+        vl.addRow("", hint("A CSV with origin time, latitude, longitude and depth, for example a regional catalogue. Each "
+                           "located event is matched to one of these by its predicted first arrival; the direction and "
+                           "apparent velocity it should have had are compared with the plane fit. If genuine located "
+                           "events fail the array check, the check is wrong."))
+        ll.addWidget(vbox)
+        row = QHBoxLayout()
+        self.run_btn = QPushButton("Build events")
+        self.run_btn.clicked.connect(self.start)
+        self.stop_btn = QPushButton("Stop")
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.clicked.connect(self.main.stop_worker)
+        row.addWidget(self.run_btn)
+        row.addWidget(self.stop_btn)
+        row.addStretch(1)
+        ll.addLayout(row)
+        self.progress = QProgressBar()
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(10)
+        self.progress_text = QLabel("")
+        self.progress_text.setWordWrap(True)
+        ll.addWidget(self.progress)
+        ll.addWidget(self.progress_text)
+        ll.addStretch(1)
+        scroll.setWidget(left)
+        split.addWidget(scroll)
+
+        right = QWidget()
+        rl = QVBoxLayout(right)
+        rl.setContentsMargins(0, 0, 0, 0)
+        self.summary = QLabel("No events built yet.")
+        f = self.summary.font()
+        f.setPointSizeF(f.pointSizeF() * 1.2)
+        f.setBold(True)
+        self.summary.setFont(f)
+        self.summary.setWordWrap(True)
+        rl.addWidget(self.summary)
+        self.table = QTableWidget()
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.verticalHeader().setVisible(False)
+        self.table.itemSelectionChanged.connect(self._draw_sp)
+        rl.addWidget(self.table, 1)
+        self.sp = FigurePane(toolbar=False, figsize=(7, 3))
+        rl.addWidget(self.sp, 1)
+        split.addWidget(right)
+        split.setSizes([520, 900])
+        lay.addWidget(split, 1)
+
+        for w in (self.dedup, self.coinc, self.swin, self.match, self.vp_rep, self.vs_rep, self.rep_depth):
+            w.valueChanged.connect(self._edited)
+        for w in (self.min_sta, self.min_ph, self.min_s, self.hq_sta, self.hq_ph, self.hq_pairs, self.hq_pconf,
+                  self.e_p, self.e_sp, self.arr_min, self.arr_conf, self.arr_ratio, self.moho, self.wad_min,
+                  self.wad_conf, self.wad_margin, self.hypo_conf):
+            w.valueChanged.connect(self._edited)
+        self.hq_geo.toggled.connect(self._edited)
+        self.sp_test.toggled.connect(self._edited)
+        self.sp_mode.currentIndexChanged.connect(self._edited)
+        self.hypo_mode.currentIndexChanged.connect(self._edited)
+        self.blocks.toggled.connect(self._edited)
+        self.classes.editingFinished.connect(self._edited)
+        self.model.currentIndexChanged.connect(self._model_chosen)
+        self.model_btn.clicked.connect(self._load_model)
+        self.mode.currentIndexChanged.connect(self._edited)
+        self.pairwise.toggled.connect(self._edited)
+        self.source.currentIndexChanged.connect(self._source_changed)
+        self.hq_types.editingFinished.connect(self._edited)
+        self.preset.currentTextChanged.connect(self._preset)
+
+    # -------------------------------------------------------------- settings
+
+    def set_context(self, project, stations):
+        self.stations_df = stations
+        if project is not self.project:
+            saved = project.settings.get("events")
+            self.settings = AssocSettings.from_json(saved)
+            if not saved:
+                self.settings.window_mode = "array"
+        self.project = project
+        self.coords = coords_from(stations)
+        self.refresh()
+
+    def _source_changed(self, *_):
+        if self._filling:
+            return
+        self.chance_model.clear()
+        self.val_model.clear()
+        for b in self.picker_boxes.values():
+            self.picker_lay.removeWidget(b)
+            b.setParent(None)
+        self.picker_boxes = {}
+        path = self.source.currentData()
+        if path:
+            try:
+                for m in sorted(pd.read_csv(path, usecols=["model"])["model"].dropna().unique()):
+                    self.chance_model.addItem(m, m)
+                    self.val_model.addItem(m, m)
+                    cb = QCheckBox(m)
+                    cb.setChecked(not self.settings.pickers or m in self.settings.pickers)
+                    cb.toggled.connect(self._edited)
+                    self.picker_lay.addWidget(cb)
+                    self.picker_boxes[m] = cb
+            except Exception:
+                pass
+        self._show_geometry()
+
+    def _picked_stations(self):
+        path = self.source.currentData()
+        if path:
+            try:
+                return set(pd.read_csv(path, usecols=["station"], dtype=str)["station"].unique())
+            except Exception:
+                return None
+        return None
+
+    def current_model(self):
+        from ..locate import LocateSettings
+        ls = LocateSettings.from_json(self.project.settings.get("locate")) if self.project else LocateSettings()
+        return ls.model, ls.model_name
+
+    def resolved(self):
+        """The settings with every value derived from the geometry and the model, and the lines saying how."""
+        from ..derive import resolve
+        model, name = self.current_model()
+        return resolve(self.settings, model, name, self.coords or None, self._picked_stations())
+
+    def _show_geometry(self):
+        if self.project is None:
+            return
+        r, lines = self.resolved()
+        self.geometry_note.setText("\n".join(lines))
+        win = "a window set by the station geometry" if r.window_mode == "array" else f"a fixed {r.coinc_s:g} s window"
+        self.header.setText(
+            f"Picks become events: P picks from at least {r.min_sta} stations inside {win} make an event; each "
+            f"station's first S is looked for up to {r.s_window_s:.1f} s after its P, and an S whose S minus P no "
+            f"single source could give is dropped. Events are typed by the median S minus P. The catalogue for "
+            f"READ_autopick and LOTOS goes to 05_catalogue in the results folder. Every number here comes from "
+            f"the lines under Settings.")
+        self.geometry_note.setStyleSheet("color: #A61B1B" if (r.reference_warning or r.s_window_warning
+                                                               or not self.coords) else "")
+
+    def _fill_model(self):
+        from ..locate import VELOCITY_PRESETS
+        model, name = self.current_model()
+        self.model.blockSignals(True)
+        self.model.clear()
+        for k in VELOCITY_PRESETS:
+            self.model.addItem(k)
+        if name not in VELOCITY_PRESETS:
+            self.model.addItem(name or "Custom")
+        self.model.setCurrentText(name if name else "Custom")
+        self.model.blockSignals(False)
+
+    def _set_model(self, name, table):
+        from ..locate import LocateSettings
+        ls = LocateSettings.from_json(self.project.settings.get("locate"))
+        ls.model_name, ls.model = name, table
+        self.project.settings["locate"] = ls.to_json()
+        self.project.save()
+        lp = getattr(self.main, "locate_page", None)
+        if lp is not None and lp.project is self.project:
+            lp.settings.model_name, lp.settings.model = name, table
+            lp.refresh()
+        self._show_geometry()
+
+    def _model_chosen(self, *_):
+        from ..locate import VELOCITY_PRESETS, preset_table
+        if self._filling or self.project is None:
+            return
+        name = self.model.currentText()
+        if name in VELOCITY_PRESETS:
+            self._set_model(name, preset_table(name))
+
+    def _load_model(self):
+        from ..locate import read_model_file
+        if self.project is None:
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "A velocity model: depth, Vp and Vs per line",
+                                              str(self.project.data_dir.parent), "Text files (*.txt *.csv *.dat *.mod);;All files (*)")
+        if not path:
+            return
+        try:
+            table = read_model_file(path)
+        except Exception as exc:
+            show_error(self, "The model could not be read", str(exc), self.main.folders())
+            return
+        self._set_model(f"From {os.path.basename(path)}", table)
+        self._fill_model()
+
+    def refresh(self):
+        if self.project is None:
+            return
+        self._filling = True
+        s = self.settings
+        cur = self.source.currentData()
+        self.source.clear()
+        for label, path in pick_runs(self.project):
+            self.source.addItem(label, path)
+        if cur:
+            i = self.source.findData(cur)
+            if i >= 0:
+                self.source.setCurrentIndex(i)
+        self.dedup.setValue(s.dedup_s)
+        self.mode.setCurrentIndex(max(0, self.mode.findData(s.window_mode)))
+        self.coinc.setValue(s.coinc_s)
+        self.coinc.setEnabled(s.window_mode == "fixed")
+        self._fill_model()
+        self.vp_rep.setValue(s.vp_rep or 0.0)
+        self.vs_rep.setValue(s.vs_rep or 0.0)
+        self.rep_depth.setValue(s.rep_depth_km or 0.0)
+        self.pairwise.setChecked(s.pairwise)
+        self.swin.setValue(s.s_window_s or 0.0)
+        self.min_sta.setValue(s.min_sta)
+        self.min_ph.setValue(s.min_phases)
+        self.min_s.setValue(s.min_s)
+        self.classes.setText(self._classes_text(s.classes))
+        match = next((k for k, v in CLASS_PRESETS.items() if v == s.classes), "Custom")
+        self.preset.setCurrentText(match)
+        self.match.setValue(s.match_s)
+        self.hq_types.setText(", ".join(s.hq_types))
+        self.hq_sta.setValue(s.hq_min_stations)
+        self.hq_ph.setValue(s.hq_min_phases)
+        self.hq_pairs.setValue(s.hq_min_pairs)
+        self.hq_pconf.setValue(s.hq_min_p_conf)
+        self.hq_geo.setChecked(s.hq_geometric)
+        self.e_p.setValue(s.e_p)
+        self.e_sp.setValue(s.e_sp)
+        self.blocks.setChecked(s.blocks)
+        self.sp_test.setChecked(s.sp_pair_test)
+        self.sp_mode.setCurrentIndex(max(self.sp_mode.findData(s.sp_limit), 0))
+        self.arr_min.setValue(s.array_min_stations)
+        self.arr_conf.setValue(s.array_confidence)
+        self.arr_ratio.setValue(s.array_curvature_ratio)
+        self.moho.setValue(s.moho_vp)
+        self.wad_min.setValue(s.wadati_min_stations)
+        self.wad_conf.setValue(s.wadati_confidence)
+        self.wad_margin.setValue(s.wadati_k_margin)
+        self.hypo_mode.setCurrentIndex(max(self.hypo_mode.findData(s.hypo_filter), 0))
+        self.hypo_conf.setValue(s.hypo_confidence)
+        self._filling = False
+        self._source_changed()
+        self.show_results()
+        self.run_btn.setEnabled(self.source.count() > 0 and not self.main.busy())
+        self.chance_btn.setEnabled(self.source.count() > 0 and not self.main.busy())
+        if not self.source.count():
+            self.progress_text.setText("Pick first, in Stage 3.")
+
+    @staticmethod
+    def _classes_text(classes):
+        return ", ".join(f"{n} {lim:g}" if lim is not None else n for n, lim in classes)
+
+    @staticmethod
+    def _parse_classes(text):
+        out = []
+        for part in text.split(","):
+            bits = part.split()
+            if not bits:
+                continue
+            if len(bits) == 1:
+                out.append([bits[0], None])
+            else:
+                out.append([" ".join(bits[:-1]), float(bits[-1])])
+        if not out or out[-1][1] is not None:
+            raise ValueError("the last type needs no limit")
+        return out
+
+    def _preset(self, name):
+        if self._filling or name == "Custom":
+            return
+        self.settings.classes = [list(x) for x in CLASS_PRESETS[name]]
+        self._filling = True
+        self.classes.setText(self._classes_text(self.settings.classes))
+        self._filling = False
+        self._edited()
+
+    def _edited(self, *_):
+        if self._filling or self.project is None:
+            return
+        s = self.settings
+        s.dedup_s, s.coinc_s, s.s_window_s = self.dedup.value(), self.coinc.value(), self.swin.value()
+        s.window_mode = self.mode.currentData() or "array"
+        self.coinc.setEnabled(s.window_mode == "fixed")
+        s.pairwise = self.pairwise.isChecked()
+        s.vp_rep, s.vs_rep, s.rep_depth_km = self.vp_rep.value(), self.vs_rep.value(), self.rep_depth.value()
+        s.min_sta, s.min_phases, s.min_s = self.min_sta.value(), self.min_ph.value(), self.min_s.value()
+        try:
+            s.classes = self._parse_classes(self.classes.text())
+            self.classes.setStyleSheet("")
+        except ValueError:
+            self.classes.setStyleSheet("color: #A61B1B")
+        s.match_s = self.match.value()
+        s.hq_types = [t.strip() for t in self.hq_types.text().split(",") if t.strip()]
+        s.hq_min_stations, s.hq_min_phases = self.hq_sta.value(), self.hq_ph.value()
+        s.hq_min_pairs, s.hq_min_p_conf, s.hq_geometric = self.hq_pairs.value(), self.hq_pconf.value(), self.hq_geo.isChecked()
+        if (round(s.e_p, 4), round(s.e_sp, 4)) != (round(self.e_p.value(), 4), round(self.e_sp.value(), 4)):
+            s.margin_source = "typed on the Events page"
+        s.e_p, s.e_sp = self.e_p.value(), self.e_sp.value()
+        s.blocks = self.blocks.isChecked()
+        s.sp_pair_test = self.sp_test.isChecked()
+        s.sp_limit = self.sp_mode.currentData() or "ratio"
+        s.array_min_stations, s.array_confidence = self.arr_min.value(), self.arr_conf.value()
+        s.array_curvature_ratio, s.moho_vp = self.arr_ratio.value(), self.moho.value()
+        s.wadati_min_stations, s.wadati_confidence = self.wad_min.value(), self.wad_conf.value()
+        s.wadati_k_margin = self.wad_margin.value()
+        s.hypo_filter = self.hypo_mode.currentData() or "flag"
+        s.hypo_confidence = self.hypo_conf.value()
+        if self.picker_boxes:
+            chosen = [m for m, b in self.picker_boxes.items() if b.isChecked()]
+            s.pickers = [] if len(chosen) == len(self.picker_boxes) else chosen
+        self.project.settings["events"] = s.to_json()
+        self.project.save()
+        self._show_geometry()
+
+    # -------------------------------------------------------------- run
+
+    def start(self):
+        if self.main.busy() or not self.source.count():
+            return
+        self._edited()
+        path = self.source.currentData()
+        out = str(self.project.dir / "03_events")
+        s, derived = self.resolved()
+        if s.s_window_warning:
+            ans = QMessageBox.question(self, "Is the S search right?", s.s_window_warning + "\n\nBuild events anyway?",
+                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if ans != QMessageBox.Yes:
+                self.swin.setFocus()
+                return
+        if s.reference_warning:
+            ans = QMessageBox.question(self, "Is this the right velocity model?",
+                                       s.reference_warning + "\n\nBuild events with ak135 anyway?",
+                                       QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if ans != QMessageBox.Yes:
+                self.model.setFocus()
+                return
+        p, coords, stations = self.project, dict(self.coords), self.stations_df
+        cat_dir = self.project.dir / "05_catalogue"
+        vmodel = self.current_model()[0]
+        inputs = {"data": str(p.data_dir), "stations": p.settings.get("station_file") or "",
+                  "window": "from the furthest station pair" if s.window_mode == "array" else f"fixed {s.coinc_s:g} s",
+                  "derived": derived}
+
+        def job(progress, stop):
+            tiers = run_all(path, out, s, progress=progress, stop=stop, coords=coords, catalogue_dir=cat_dir,
+                            stations_df=stations, inputs=inputs, vmodel=vmodel)
+            p.snapshot("events", {"event_settings": s.to_json(), "picks": path,
+                                  "tiers": [{k: v for k, v in t.items()} for t in tiers]})
+            return tiers
+
+        worker = workers.TaskWorker(job)
+        worker.progress.connect(self._on_progress)
+        self.progress.setRange(0, 0)
+        self.run_btn.setEnabled(False)
+        self.stop_btn.setEnabled(True)
+        self.main.run_worker(worker, self._finished, self._failed)
+
+    def start_chance(self):
+        if self.main.busy() or not self.source.count() or not self.chance_model.count():
+            return
+        self._edited()
+        path, model = self.source.currentData(), self.chance_model.currentData()
+        s, coords = self.resolved()[0], dict(self.coords)
+
+        def job(progress, stop):
+            df = load_picks(path)
+            return model, chance_test(df[df["model"] == model], s, coords=coords, progress=progress, stop=stop)
+
+        worker = workers.TaskWorker(job)
+        worker.progress.connect(self._on_progress)
+        self.progress.setRange(0, 0)
+        self.chance_text.setText("Shifting and regrouping, ten times...")
+        self.run_btn.setEnabled(False)
+        self.chance_btn.setEnabled(False)
+        self.stop_btn.setEnabled(True)
+        self.main.run_worker(worker, self._chance_done, self._failed)
+
+    def start_validation(self):
+        from ..array_check import read_reference, validate
+        from ..associate import events_from_catalogue, read_catalogue
+        if self.main.busy() or self.project is None or not self.val_model.count():
+            return
+        model_name = self.val_model.currentData()
+        dat = self.project.dir / "05_catalogue" / "catalogues" / model_name / f"picks_{model_name}_ALL.dat"
+        if not dat.exists():
+            self.val_text.setText(f"Build events for {model_name} first.")
+            return
+        ref_path, _ = QFileDialog.getOpenFileName(self, "A catalogue of located events (CSV)",
+                                                  str(self.project.data_dir.parent), "CSV files (*.csv *.txt);;All files (*)")
+        if not ref_path:
+            return
+        s, _ = self.resolved()
+        coords, vmodel, out = dict(self.coords), self.current_model()[0], self.project.dir / "05_catalogue"
+
+        def job(progress, stop):
+            progress("Matching the located events")
+            events = events_from_catalogue(read_catalogue(str(dat)), s)
+            table, summary = validate(events, read_reference(ref_path), coords, s, vmodel)
+            table.to_csv(out / f"array_validation_{model_name}.csv", index=False)
+            return summary, str(out / f"array_validation_{model_name}.csv")
+
+        worker = workers.TaskWorker(job)
+        worker.progress.connect(self._on_progress)
+        self.val_text.setText("Matching...")
+        self.main.run_worker(worker, self._validated, self._failed)
+
+    def _validated(self, result):
+        sm, path = result
+        if not sm["matched"]:
+            self.val_text.setText(f"None of the {sm['reference_events']} located events matched an event in time. "
+                                  f"Check that the catalogue covers the same days.")
+            return
+        o, u = sm.get("outside_array") or {}, sm.get("under_array") or {}
+        if o:
+            self.val_text.setText(
+                f"{sm['matched']} of {sm['reference_events']} located events matched. Beyond the array's width "
+                f"({sm['array_width_km']} km): {o['matched']} events, median difference in direction "
+                f"{o['median_angular_difference_deg']} degrees, {100 * (o['share_passing'] or 0):.0f} per cent of the "
+                f"{o['judged']} judged pass. Under the array: {u.get('matched', 0)} events, where a plane wave has no "
+                f"direction to measure. Every event is in {path}.")
+            return
+        self.val_text.setText(
+            f"{sm['matched']} of {sm['reference_events']} located events matched. Median difference in direction "
+            f"{sm['median_angular_difference_deg']} degrees; the model's apparent velocity for the known distance lies "
+            f"in the measured range for {100 * (sm['share_v_in_range'] or 0):.0f} per cent; of {sm['judged_by_the_array_check']} "
+            f"judged, {100 * (sm['share_passing'] or 0):.0f} per cent pass the array check. Every event is in {path}.")
+
+    def _record_chance(self, model, r):
+        """Write the result where the run card's readers will find it: 05_catalogue/chance_test_PICKER.csv."""
+        try:
+            out = self.project.dir / "05_catalogue"
+            out.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame([{"picker": model, "events_observed": r["observed"], "by_chance_mean": r["null_mean"],
+                           "by_chance_each_shift": " ".join(str(x) for x in r["null"]), "ratio": r["ratio"],
+                           "shifts": len(r["null"]), "random_seed": r.get("seed")}]).to_csv(
+                out / f"chance_test_{model}.csv", index=False)
+        except OSError:
+            pass
+
+    def _chance_done(self, result):
+        model, r = result
+        self.progress.setRange(0, 1)
+        self.progress.setValue(1)
+        self.stop_btn.setEnabled(False)
+        self.run_btn.setEnabled(True)
+        self.chance_btn.setEnabled(True)
+        if r.get("note"):
+            self.chance_text.setText(f"{model}: {r['observed']:,} events. {r['note']}")
+            self.chance_text.setStyleSheet("color: #A61B1B")
+            return
+        if not r["null"]:
+            self.chance_text.setText(f"{model}: stopped before any shuffle finished.")
+            return
+        lo, hi = min(r["null"]), max(r["null"])
+        self._record_chance(model, r)
+        rough = f" The rough formula gives {r['rough']:,.0f}." if r.get("rough") is not None else ""
+        rough = f" {len(r['null'])} shifts, random seed {r.get('seed')}." + rough
+        if r["null_mean"] == 0:
+            self.chance_text.setText(f"{model}: {r['observed']:,} events observed and not one arose by chance in "
+                                     f"{len(r['null'])} shuffles. These are not coincidences.{rough}")
+            self.chance_text.setStyleSheet("")
+            self.progress_text.setText("")
+            return
+        verdict = ("Well above three times: the catalogue is mostly real." if r["ratio"] and r["ratio"] >= 3 else
+                   "Close to one: most of these events are coincidence." if r["ratio"] and r["ratio"] < 1.5 else
+                   "Some real events, many coincidences: tighten the settings and look at the waveforms.")
+        excess = r["observed"] - r["null_mean"]
+        if r["null_mean"] < 1:
+            # Fewer than one chance event per shift: a ratio would be huge and mean little, so give the counts.
+            self.chance_text.setText(f"{model}: {r['observed']:,} events observed; by chance {r['null_mean']:.1f} on "
+                                     f"average over {len(r['null'])} shifts (range {lo:,} to {hi:,}; the most in any one "
+                                     f"shift was {hi:,}). Far above chance.{rough}")
+            self.chance_text.setStyleSheet("")
+            self.progress_text.setText("")
+            return
+        self.chance_text.setText(f"{model}: {r['observed']:,} events observed, {r['null_mean']:,.0f} by chance "
+                                 f"(range {lo:,} to {hi:,}), so about {max(excess, 0):,.0f} more than chance, "
+                                 f"{r['ratio']:.1f} times. {verdict}{rough}")
+        self.chance_text.setStyleSheet("")
+        self.progress_text.setText("")
+
+    def _on_progress(self, text):
+        self.progress_text.setText(str(text))
+
+    def _finished(self, tiers):
+        self.progress.setRange(0, 1)
+        self.progress.setValue(1)
+        self.stop_btn.setEnabled(False)
+        self.run_btn.setEnabled(True)
+        note = next((t["agreement"] for t in tiers if "agreement" in t), "")
+        where = self.project.dir / "05_catalogue"
+        self.progress_text.setText(f"Done. The catalogue for READ_autopick and LOTOS, with the event tables, the HQ "
+                                   f"subset and a README run card, is in {where}. " + note)
+        self.show_results()
+        self.main.catalogues_changed()
+
+    def _failed(self, text):
+        self.progress.setRange(0, 1)
+        self.stop_btn.setEnabled(False)
+        self.run_btn.setEnabled(True)
+        self.chance_btn.setEnabled(True)
+        show_error(self, "Building events failed", text, self.main.folders())
+
+    # -------------------------------------------------------------- results
+
+    def show_results(self):
+        path = self.project.dir / "03_events" / "tiers_summary.csv" if self.project else None
+        if not path or not path.exists():
+            self.summary.setText("No events built yet.")
+            fill_table(self.table, [], [("name", "Catalogue", None)])
+            self.sp.blank("Build events to see the S minus P times.")
+            return
+        df = pd.read_csv(path)
+        type_cols = [c for c in df.columns if c.startswith("n_")]
+        rows = df.fillna(0).to_dict("records")
+        cols = [("name", "Catalogue", None), ("events", "Events", "{:,.0f}"), ("picks", "Picks", "{:,.0f}")]
+        cols += [(c, c[2:].capitalize(), "{:,.0f}") for c in type_cols]
+        fill_table(self.table, rows, cols)
+        raw = df[df["name"].str.endswith("_RAW")]
+        self.summary.setText("; ".join(f"{r['name'][:-4]}: {int(r['events']):,} events" for _, r in raw.iterrows())
+                             or "Built.")
+        if self.table.rowCount():
+            self.table.selectRow(0)
+
+    def _draw_sp(self):
+        rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
+        if not rows or self.project is None:
+            return
+        name = self.table.item(rows[0].row(), 0).text()
+        f = self.project.dir / "03_events" / f"events_{name}.csv"
+        if not f.exists():
+            return
+        ev = pd.read_csv(f)
+        fig = self.sp.figure
+        fig.clear()
+        ax = fig.add_subplot(111)
+        sp = pd.to_numeric(ev["nearest_SP_s"], errors="coerce").dropna()
+        if len(sp):
+            bins = np.linspace(0, max(30, float(sp.quantile(0.99))), 60)
+            for t, g in ev.groupby("type"):
+                v = pd.to_numeric(g["nearest_SP_s"], errors="coerce").dropna()
+                ax.hist(v, bins=bins, alpha=0.75, label=f"{t} ({len(g):,})", color=TYPE_COLOURS.get(t, "#555"))
+            for _, lim in self.settings.classes:
+                if lim is not None:
+                    ax.axvline(lim, color="#1D2730", lw=0.8, ls="--")
+            ax.set_xlabel("median S minus P over the stations with P and S (s)", fontsize=8)
+            ax.set_ylabel("events", fontsize=8)
+            ax.legend(fontsize=8)
+        style_axes(ax)
+        ax.set_title(name, fontsize=9, loc="left", color="#6B7680")
+        fig.tight_layout()
+        self.sp.canvas.draw_idle()
+        self.sp.note.setText("Dashed lines: the type boundaries.")
+        self.sp.note.setStyleSheet(MUTED)
+
+
+__all__ = ["EventsPage", "pick_runs", "read_catalogue"]
