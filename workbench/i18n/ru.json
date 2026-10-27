@@ -411,7 +411,8 @@
 "Locates events with PyOcto, using the velocity model below. PyOcto groups the picks into events itself, independently of the Events page. Local events keep their depth; regional events are fixed at 10 km. Results go to 04_located and appear on the Waveforms and Catalogue pages.": "Локализует события с помощью PyOcto по скоростной модели ниже. PyOcto сам группирует пики в события, независимо от страницы «События». Локальные события сохраняют глубину; региональные закрепляются на глубине 10 км. Результаты записываются в 04_located и появляются на страницах «Сейсмограммы» и «Каталог».",
 "Every event got a position from the hypocentre check when the events were built. Nothing is run and nothing is written.": "Каждое событие получило положение в проверке гипоцентра при сборке событий. Ничего не запускается и ничего не записывается.",
 "The catalogue for READ_autopick and LOTOS is written when you build the events. Open those programs and point them to these files.": "Каталог для READ_autopick и LOTOS записывается при сборке событий. Откройте эти программы и укажите им эти файлы.",
-"Writes the input files of NonLinLoc and HypoDD, or one .pks pick file per event.": "Записывает входные файлы NonLinLoc и HypoDD или по одному файлу пиков .pks на событие."
+"Writes the input files of NonLinLoc and HypoDD, or one .pks pick file per event.": "Записывает входные файлы NonLinLoc и HypoDD или по одному файлу пиков .pks на событие.",
+"Restart now to switch the language?\nПерезапустить сейчас, чтобы сменить язык?": "Перезапустить сейчас, чтобы сменить язык?"
 },
 "patterns": [
 [

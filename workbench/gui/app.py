@@ -5,6 +5,7 @@
     python -m workbench --selftest      check the install on built-in synthetic data
 """
 
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -84,6 +85,16 @@ def main():
 
     window = MainWindow()
     i18n.translate_tree(window)
+    if "--screenshot" in sys.argv:                 # a picture of the window, for the manual and for checks
+        from PySide6.QtCore import QTimer
+        shot = sys.argv[sys.argv.index("--screenshot") + 1]
+
+        def _shot():
+            window.grab().save(shot)
+            # Ends at once: picture mode changes nothing, and background jobs (the GPU check loading PyTorch) need
+            # not finish first.
+            os._exit(0)
+        QTimer.singleShot(2500, _shot)
 
     def excepthook(kind, value, tb):
         text = "".join(traceback.format_exception(kind, value, tb))
@@ -111,7 +122,7 @@ def main():
     folders = [a for a in sys.argv[1:] if not a.startswith("--") and Path(a).is_dir()]
     if folders:
         window.start_page.set_data_folder(folders[0])   # dropped on the exe: filled in, not opened
-    if "--selftest" not in sys.argv:
+    if "--selftest" not in sys.argv and "--screenshot" not in sys.argv:   # nobody is there to answer
         from .help_page import first_run
         first_run(window)
     sys.exit(app.exec())

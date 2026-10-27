@@ -943,7 +943,26 @@ class MainWindow(QMainWindow):
         FT.save_appearance(a)
         if choice != now:
             self.statusBar().showMessage("Applied at the next start. / Будет применено при следующем запуске.", 20000)
+            if not getattr(self, "_testing", False):
+                ans = QMessageBox.question(self, "Language / Язык",
+                                           "Restart now to switch the language?\n"
+                                           "Перезапустить сейчас, чтобы сменить язык?")
+                if ans == QMessageBox.Yes:
+                    self.restart()
         return choice
+
+    def restart(self):
+        """Start a new copy of the program, then close this one (refused while a job is running)."""
+        import sys
+        from PySide6.QtCore import QProcess
+        from PySide6.QtWidgets import QApplication
+        if self.busy():
+            QMessageBox.information(self, "A job is running", "Wait for the current job to finish.")
+            return False
+        args = sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv
+        QProcess.startDetached(sys.executable, args)
+        QApplication.quit()
+        return True
 
     def edit_background(self):
         from .background_dialog import BackgroundDialog

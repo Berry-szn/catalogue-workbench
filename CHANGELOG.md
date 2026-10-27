@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0rc16
+
+- Settings > Language / Язык now offers to restart at once, in both languages, and restarts the program in the chosen
+  language (refused while a job is running); before, the choice waited silently for the next start.
+- The self-test checks the Russian interface table inside the running program, packaged or not: it loads the table
+  and translates a phrase, so a packaged copy that cannot find it says so.
+- Fixed: the self-test failed on Windows consoles that cannot show Cyrillic (printing the Russian phrase raised
+  UnicodeEncodeError); such a console now gets plain characters, and the report file keeps the text as it is.
+- --screenshot FILE: the program saves a picture of its window and closes, for the manual and for checks.
+
 ## 1.0.0rc15
 
 - The Locate page starts with a Method choice: PyOcto (groups the picks and locates them here, unchanged; its events

@@ -88,3 +88,22 @@ def test_help_and_walkthrough_follow_the_language(russian):
     assert sections()[0][1] == "What it does"
     dlg.close()
     app.processEvents()
+
+
+def test_choosing_a_language_offers_a_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("CATALOGUE_WORKBENCH_HOME", str(tmp_path / "home"))
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench import features as FT
+    from workbench.gui.main_window import MainWindow
+    win = MainWindow()
+    restarted = []
+    monkeypatch.setattr(win, "restart", lambda: restarted.append(True))
+    for answer, lang in ((QtWidgets.QMessageBox.No, "ru"), (QtWidgets.QMessageBox.Yes, "en")):
+        monkeypatch.setattr(QtWidgets.QMessageBox, "question", staticmethod(lambda *a, _r=answer, **k: _r))
+        assert win.edit_language(lang) == lang
+        assert FT.load_appearance()["language"] == lang, "saved either way"
+    assert restarted == [True], "restarted only when asked to"
+    win.close()
+    app.processEvents()

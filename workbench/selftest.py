@@ -89,7 +89,10 @@ def run(out=print, pick=True):
 
     def say(text):
         lines.append(text)
-        out(text)
+        try:
+            out(text)
+        except UnicodeEncodeError:              # a console that cannot show the text (Cyrillic on Windows); the
+            out(text.encode("ascii", "replace").decode("ascii"))   # report file keeps it as it is
 
     results = []
 
@@ -103,6 +106,17 @@ def run(out=print, pick=True):
     check("Python version", (major, minor) < (3, 14),
           f"{sys.version.split()[0]}{' (packaged)' if frozen else ''}"
           + ("" if (major, minor) == (3, 11) else ", the workbench is specified for 3.11"))
+    from . import i18n
+    was = i18n.language()
+    try:
+        i18n.load("ru")
+        got = i18n.tr("Build events")
+        check("Russian interface table", got == "Собрать события",
+              f"{len(i18n._table)} entries; 'Build events' reads '{got}'")
+    except Exception as exc:
+        check("Russian interface table", False, f"{type(exc).__name__}: {exc}")
+    finally:
+        i18n.load(was)                          # the running interface keeps its language
     tmp = Path(tempfile.mkdtemp(prefix="workbench_selftest_"))
     try:
         from obspy import read
