@@ -5,7 +5,7 @@ workbench groups them into earthquakes using limits derived from your own statio
 checks the result, measures it against manual picks, and writes catalogues for READ_autopick, LOTOS and other tools.
 Built for local and volcanic networks, and kept free of numbers tuned to any one network.
 
-Version 1.0.0rc11. Licence: GPL-3.0-or-later.
+Version 1.0.0rc12. Licence: GPL-3.0-or-later.
 
 ## What it does
 
@@ -41,6 +41,10 @@ document attached to each release.
 - **Station terms and velocity model**: station delays, which stations take part in breaks of the P limit, and
   variants of the model scored against located events.
 - **Synthetic data with a known answer** from any station list and model, for testing.
+
+## Languages
+
+English and Russian (Settings > Language / Язык).
 
 ## Optional features
 

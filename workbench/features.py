@@ -80,12 +80,14 @@ def load_appearance():
     if key not in BACKGROUNDS or (key != "none" and background_file(key) is None):
         key = "night" if background_file("night") else "none"
     vis = int(min(max(int(data.get("visibility", 25)), 0), MAX_VISIBILITY))
-    return {"background": key, "visibility": vis}
+    lang = data.get("language", "en")
+    return {"background": key, "visibility": vis, "language": lang if lang in ("en", "ru") else "en"}
 
 
 def save_appearance(a):
     home().mkdir(parents=True, exist_ok=True)
     clean = {"background": a.get("background", "none"),
-             "visibility": int(min(max(int(a.get("visibility", 25)), 0), MAX_VISIBILITY))}
+             "visibility": int(min(max(int(a.get("visibility", 25)), 0), MAX_VISIBILITY)),
+             "language": a.get("language", load_appearance().get("language", "en"))}
     (home() / "appearance.json").write_text(json.dumps(clean, indent=1), encoding="utf-8")
     return clean

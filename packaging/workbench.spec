@@ -52,6 +52,10 @@ for pkg in ("obspy", "seisbench", "torch", "numpy", "scipy", "pandas", "matplotl
         pass
 
 datas += [(os.path.join(ROOT, "workbench", "gui", "icon.png"), os.path.join("workbench", "gui"))]
+# The interface translations (the table and patterns for each language).
+import glob as _glob
+datas += [(f, os.path.join("workbench", "i18n")) for f in _glob.glob(os.path.join(ROOT, "workbench", "i18n", "*.json"))] \
+    if "_glob" in dir() else []
 # Start-page photos, when present (they are kept out of the public repository until their licences are confirmed).
 import glob as _glob
 datas += [(f, os.path.join("workbench", "gui", "backgrounds"))

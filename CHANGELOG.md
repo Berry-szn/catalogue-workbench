@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0rc12
+
+- Russian interface: Settings > Language / Язык (English or Русский, applied at the next start). One table of
+  translations (workbench/i18n/ru.json, 388 entries) and patterns for messages with numbers; text the table does not
+  hold stays in English, so nothing can break, and the program's logic is untouched. Files the program writes (run
+  cards, CSV columns, catalogues) and the figures stay in English, because other programs and readers depend on them.
+  Not yet translated: the recent-projects list, the Help pages and the walkthrough.
+- The Events page and the Help table no longer say the margins come from Mutnovsky-Gorely: they say the defaults come
+  from manual picks on another network and how to measure your own.
+
 ## 1.0.0rc11
 
 - Fixed (reported by users of 0.6.3): the Waveforms page read every window from the prepared set with the smallest

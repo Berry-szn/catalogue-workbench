@@ -197,9 +197,10 @@ class EventsPage(QWidget):
                            "stations is added to the scatter it allows; 0.125 means the source must be at least one "
                            "recorded width away. Stated choices, shown in the run card."))
         gl.addRow("", hint("For any two stations d km apart: their P picks differ by at most d / slowest P speed + "
-                           "margin, and their S minus P times by at most d (1 / slowest S - 1 / fastest P) + margin. "
-                           "Speeds from the shallowest layer of the velocity model (slowest P is set above). Margins "
-                           "carried over from the Mutnovsky-Gorely comparison with manual picks, not measured here."))
+                           "margin, and their S minus P times by at most the S minus P limit chosen below + margin. "
+                           "Speeds come from the velocity model (slowest P is set above). The margins start at 0.47 and "
+                           "1.51 s, from a comparison with manual picks on another network; measure your own with "
+                           "Project > Compare with manual picks. The run card states where they came from."))
         ll.addWidget(gbox)
         # Optional feature: station terms. Hidden, and never applied, unless switched on.
         self.terms_box = QGroupBox("Station terms (optional feature)")

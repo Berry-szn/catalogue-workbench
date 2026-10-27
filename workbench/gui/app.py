@@ -62,6 +62,10 @@ def main():
     from PySide6.QtWidgets import QApplication, QMessageBox
 
     app = QApplication(sys.argv)
+    from .. import features as _FT
+    from .. import i18n
+    i18n.load(_FT.load_appearance().get("language", "en"))
+    i18n.install()
     app.setApplicationName("Catalogue Workbench")
     app.setStyle("Fusion")
     icon = Path(__file__).with_name("icon.png")
@@ -79,6 +83,7 @@ def main():
     from .main_window import MainWindow
 
     window = MainWindow()
+    i18n.translate_tree(window)
 
     def excepthook(kind, value, tb):
         text = "".join(traceback.format_exception(kind, value, tb))

@@ -124,6 +124,7 @@ class MainWindow(QMainWindow):
         sm.addAction(QAction("Optional features...", self, triggered=self.edit_features))
         sm.addAction(QAction("Picker history...", self, triggered=self.open_history))
         sm.addAction(QAction("Background...", self, triggered=self.edit_background))
+        sm.addAction(QAction("Language / Язык...", self, triggered=self.edit_language))
         self.tools_menu = bar.addMenu("&Tools")
         self.apply_features()
         h = bar.addMenu("&Help")
@@ -916,6 +917,26 @@ class MainWindow(QMainWindow):
             self.events_page.apply_features()
         if hasattr(self, "pick_page"):
             self.pick_page.apply_features()
+
+    def edit_language(self, choice=None):
+        """English or Russian, applied at the next start so nothing changes half-way through a session."""
+        from PySide6.QtWidgets import QInputDialog
+        from .. import features as FT
+        from ..i18n import LANGUAGES
+        names = list(LANGUAGES)
+        now = FT.load_appearance().get("language", "en")
+        if choice is None:
+            label, ok = QInputDialog.getItem(self, "Language / Язык", "Language / Язык", [LANGUAGES[k] for k in names],
+                                             names.index(now), False)
+            if not ok:
+                return None
+            choice = names[[LANGUAGES[k] for k in names].index(label)]
+        a = FT.load_appearance()
+        a["language"] = choice
+        FT.save_appearance(a)
+        if choice != now:
+            self.statusBar().showMessage("Applied at the next start. / Будет применено при следующем запуске.", 20000)
+        return choice
 
     def edit_background(self):
         from .background_dialog import BackgroundDialog

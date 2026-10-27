@@ -87,8 +87,9 @@ model.</p>""" + _rows([
         ("Minimum stations, picks, S picks", "3, 3, 1", "Higher: fewer, better events. Minimum S 0 lets in events "
                                                          "with no class or distance."),
         ("Look for S up to", "derived", "Longer attaches S of other earthquakes; shorter misses distant S."),
-        ("Margins, P and S minus P", "0.47 s, 1.51 s", "Higher: more tolerant. Carried over from Mutnovsky-Gorely "
-                                                       "manual picks, not measured on your network."),
+        ("Margins, P and S minus P", "0.47 s, 1.51 s", "Higher: more tolerant. The defaults come from manual picks on "
+                                                       "another network; measure your own with Project > Compare with "
+                                                       "manual picks, per picker if they differ."),
         ("Enforce the P limit", "off", "On changes event counts; every picker in a comparison must match."),
         ("Drop an inconsistent S", "on", "Off keeps S picks no single source could give."),
         ("Event types", "local 2.5 s, intermediate 10 s, regional", "On the median S minus P; the largest boundary "
