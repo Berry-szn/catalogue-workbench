@@ -292,12 +292,14 @@ def test_hours_picked_by_an_earlier_version_are_kept(prepared):
         h = hours[0]
         raw = [dv.data_dir / p for p in dv._rows(h[1] - 60, h[2] + 60).index]
         future = time.time() + 3600
+        was = raw[0].stat()
         os.utime(raw[0], (future, future))
         todo, kept = run.todo(hours, run._done())
         reads = [x[0] for x in hours if raw[0] in [dv.data_dir / p for p in dv._rows(x[1] - 60, x[2] + 60).index]]
         assert sorted(x[0] for x in todo) == sorted(reads), "exactly the hours that read the changed file"
         res = PickRun(project, ps, cache=cache).run()
         assert res["hours_kept_from_earlier_version"] == len(hours) - len(todo)
+        os.utime(raw[0], ns=(was.st_atime_ns, was.st_mtime_ns))    # the shared test data as they were
     finally:
         done_path.write_text(orig, encoding="utf-8")
 
@@ -329,3 +331,62 @@ def test_copied_files_keep_hours_from_an_earlier_version(prepared, tmp_path):
     todo, kept = run.todo([h], {(s.tag, h[0]): "0123456789abcdef"})
     assert todo == [h] and not kept, "file rewritten since: picked again"
     picks.unlink()
+
+
+def _fresh(ps, p):
+    """The same picker with another threshold: a new run, with nothing done yet."""
+    return PickSettings(models=[{**ps.models[0], "p": p, "s": p}], prepared="direct",
+                        date_from=ps.date_from, date_to=ps.date_to)
+
+
+def test_unreadable_data_stops_the_run_and_nothing_is_marked_done(prepared):
+    """A disconnected data drive (a report on rc17: 146 hours marked done in a minute with nothing read)."""
+    project, ps, cache = prepared
+    s = _fresh(ps, 0.31)
+    data = project.data_dir
+    away = data.with_name(data.name + "_unplugged")
+    os.rename(data, away)
+    try:
+        res = PickRun(project, s, cache=cache).run()
+        assert res["hours_run"] == 0 and res["hours_unreadable"] == 2 and "cannot be read" in res["stopped_unreadable"]
+        done = (project.logs / "done_pick.txt").read_text(encoding="utf-8") if (project.logs / "done_pick.txt").exists() else ""
+        assert s.tag not in done, "nothing is marked done"
+        assert not list(PickRun(project, s).hours_dir.glob("picks_*.csv")), "and nothing is written"
+    finally:
+        os.rename(away, data)
+    res = PickRun(project, s, cache=cache).run()
+    assert res["hours_run"] == 2 and not res["stopped_unreadable"] and res["picks"] > 0, "picked once it is back"
+
+
+def test_empty_hours_from_an_earlier_version_are_picked_again(prepared):
+    project, ps, cache = prepared
+    PickRun(project, ps, cache=cache).run()
+    run = PickRun(project, ps)
+    hours = run.plan()
+    first = run.hours_dir / f"coverage_{hours[0][0]}.json"
+    done_path = project.logs / "done_pick.txt"
+    orig_done, orig_cov = done_path.read_text(encoding="utf-8"), first.read_text(encoding="utf-8")
+    try:
+        old = "\n".join(f"{a}\t{b}\t0123456789abcdef" if a == ps.tag else ln
+                        for ln in orig_done.splitlines() for a, b, *_ in [ln.split("\t") + ["", ""]]) + "\n"
+        done_path.write_text(old, encoding="utf-8")
+        first.write_text("{}", encoding="utf-8")            # recorded by an earlier version with nothing read
+        todo, kept = run.todo(hours, run._done())
+        assert [h[0] for h in todo] == [hours[0][0]] and run.repaired == [hours[0][0]]
+        assert len(kept) == len(hours) - 1, "hours that read data are kept"
+    finally:
+        done_path.write_text(orig_done, encoding="utf-8")
+        first.write_text(orig_cov, encoding="utf-8")
+
+
+def test_a_readable_hour_without_data_is_done_and_not_retried(prepared, monkeypatch):
+    from obspy import Stream
+    import workbench.picking as P
+    project, ps, cache = prepared
+    s = _fresh(ps, 0.33)
+    monkeypatch.setattr(P, "read_prepared", lambda *a, **k: Stream())   # files there, no data in the hour
+    res = PickRun(project, s, cache=cache).run()
+    assert res["hours_run"] == 2 and res["hours_unreadable"] == 0
+    run = PickRun(project, s)
+    todo, kept = run.todo(run.plan(), run._done())
+    assert not todo and not run.repaired, "a genuine gap is done, not picked again every time"

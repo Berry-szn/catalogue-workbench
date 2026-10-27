@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0rc18
+
+- Fixed (found on a real project: 146 hours, 29 August 21:00 to 4 September 22:00, marked done in one minute with
+  nothing read): an hour whose files could not be reached (a disconnected drive, moved files) was written empty and
+  marked done, and was never picked again. Each hour's files are now checked before it is read: an hour whose files
+  cannot all be opened is not marked done and nothing is written for it, and after two such hours in a row the run
+  stops and says which folder it could not read. A readable hour that holds no data (a real gap) is still done.
+- Repair: an hour recorded as done by an earlier version with nothing read (an empty coverage file) is picked again;
+  hours that read data are kept. The run reports how many were picked again.
+
 ## 1.0.0rc17
 
 - Fixed (reported on rc14): picking from the raw files (no copy) started again from the first hour after the data

@@ -70,7 +70,10 @@ data and estimates the run.</p>""" + _rows([
         ("Days", "all planned", "Fewer days, a shorter run."),
     ]) + """
 <p>If memory runs short, an hour is picked again on smaller groups of stations instead of stopping; each time is
-recorded in logs/errors.csv. A stopped or crashed run continues where it was.</p>"""),
+recorded in logs/errors.csv. A stopped or crashed run continues where it was.</p>
+<p>Before each hour the files it needs are checked. If they cannot be read (a disconnected drive, moved files),
+the hour is not marked done, and after two such hours the run stops and says which folder it could not read.
+Connect the drive and press Pick again: finished hours are kept and the rest are picked.</p>"""),
     ("events", "Page 4, Events", """
 <p><b>Needs:</b> picks. <b>Gives:</b> events, their classes, the high-quality subset, and the catalogue for
 READ_autopick and LOTOS in 05_catalogue of the results folder, with a README run card.</p>

@@ -448,9 +448,14 @@ class PickPage(QWidget):
         self.stop_btn.setEnabled(False)
         self.progress.setRange(0, 1)
         self.progress.setValue(1)
+        repaired = (f" {result['hours_repaired']} hours recorded as done by an earlier version without any data "
+                    f"read were picked again." if result.get("hours_repaired") else "")
         self.progress_text.setText(("Stopped. " if result["stopped"] else "Finished. ")
                                    + f"{result['hours_run']} hours picked in {result['took_s']:.0f} s, "
-                                   f"{result['picks']:,} picks in total.")
+                                   f"{result['picks']:,} picks in total.{repaired}")
+        if result.get("stopped_unreadable"):
+            self.progress_text.setText("Stopped. " + result["stopped_unreadable"])
+            QMessageBox.warning(self, "The data cannot be read", result["stopped_unreadable"])
         self.show_results()
         self._buttons()
         self.main.picks_changed()

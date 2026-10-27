@@ -477,6 +477,19 @@ def _fmt_duration(s):
     return f"{s / 3600:.1f} hours"
 
 
+# The mark of an hour recorded as done by this version: it was read from files that could all be opened. An hour
+# recorded by an earlier version (no mark, v2:) is trusted only when its data are unchanged since and something was
+# read (earlier versions marked an hour done even when its files could not be reached).
+DONE_MARK = "v3:"
+
+
+def _readable(path):
+    try:
+        return path.is_file() and os.access(path, os.R_OK)
+    except OSError:
+        return False
+
+
 def pick_key(s):
     """What decides an hour's picks, and nothing else: each picker with its weights and thresholds, your own
     models, and which prepared data are read. A setting added in a later version never changes it, so finished
@@ -548,23 +561,32 @@ class PickRun:
                     # Per hour: only the raw files this hour reads and the settings (before 1.0.0rc17 it was the
                     # whole plan, so preparing more days made every finished hour count as not done).
                     fp = direct_view(self.p).window_fingerprint(w0 - PAD_S, w1 + PAD_S)
-                    hours.append((hid, w0, w1, files, "v2:" + _hash({"s": key, "files": fp})))
+                    hours.append((hid, w0, w1, files, DONE_MARK + _hash({"s": key, "files": fp})))
                 else:
                     fp = [(str(f.relative_to(self.p.dir)), f.stat().st_size, f.stat().st_mtime_ns) for f in files]
-                    hours.append((hid, w0, w1, files, "v2:" + _hash({"s": key, "files": fp})))
+                    hours.append((hid, w0, w1, files, DONE_MARK + _hash({"s": key, "files": fp})))
         return hours
 
     def todo(self, hours, done):
         """The hours still to pick, and the hours picked by an earlier version that are kept: an hour whose
         fingerprint was made the old way counts as done when its pick file is newer than every file it read (the
         raw files without a copy, the prepared files with one)."""
-        todo, kept = [], []
+        todo, kept, self.repaired = [], [], []
         for h in hours:
             f = self.hours_dir / f"picks_{h[0]}.csv"
             old = done.get((self.s.tag, h[0]))
             if f.exists() and old == h[4]:
                 continue
-            if f.exists() and old and h[4].startswith("v2:") and not old.startswith("v2:"):
+            if f.exists() and old and not old.startswith(DONE_MARK):
+                cov = self.hours_dir / f"coverage_{h[0]}.json"
+                try:
+                    nothing_read = cov.exists() and not json.loads(cov.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    nothing_read = True
+                if nothing_read:                        # recorded without any data read: picked again
+                    self.repaired.append(h[0])
+                    todo.append(h)
+                    continue
                 if self.s.prepared == "direct":
                     from .prepare import direct_view
                     newest = direct_view(self.p).newest_file_time(h[1] - PAD_S, h[2] + PAD_S)
@@ -575,6 +597,14 @@ class PickRun:
                     continue
             todo.append(h)
         return todo, kept
+
+    def expected_files(self, h):
+        """The files an hour must read: the raw files without a copy, the prepared files with one."""
+        if self.s.prepared == "direct":
+            from .prepare import direct_view
+            dv = direct_view(self.p)
+            return [dv.data_dir / p for p in dv._rows(h[1] - PAD_S, h[2] + PAD_S).index]
+        return list(h[3])
 
     def run(self):
         warnings.filterwarnings("ignore")
@@ -602,10 +632,26 @@ class PickRun:
                 if notes:
                     self.p.log_errors("pick", [{"path": "PhaseNO", "error": n} for n in notes])
         t0, stopped, n_run = time.monotonic(), False, 0
+        unreadable, in_a_row, stopped_unreadable = [], 0, ""
         for i, (hid, w0, w1, files, hsh) in enumerate(todo, 1):
             if self.stop and self.stop.is_set():
                 stopped = True
                 break
+            missing = [str(x) for x in self.expected_files((hid, w0, w1, files, hsh)) if not _readable(x)]
+            if missing:
+                # Not done: nothing is written and the hour is picked when its files can be read again.
+                unreadable.append(hid)
+                in_a_row += 1
+                self.p.log_errors("pick", [{"path": hid, "error": f"{len(missing)} file(s) could not be read, for "
+                                            f"example {missing[0]}: the hour is not marked done"}])
+                if in_a_row >= 2:
+                    folder = os.path.dirname(missing[0])
+                    stopped_unreadable = (f"The data cannot be read ({folder}): connect the drive or restore the "
+                                          f"files, then press Pick again. Finished hours are kept.")
+                    stopped = True
+                    break
+                continue
+            in_a_row = 0
             st = read_prepared(self.p, self.s.prepared, w0 - PAD_S, w1 + PAD_S) if self.s.prepared == "direct" \
                 else read_window(files, w0 - PAD_S, w1 + PAD_S)
             rows, cov = [], {}
@@ -638,6 +684,8 @@ class PickRun:
         result = {"hours_run": n_run, "hours_planned": len(hours),
                   "hours_already_done": len(hours) - len(todo), "stopped": stopped,
                   "hours_kept_from_earlier_version": getattr(self, "kept_from_earlier", 0),
+                  "hours_unreadable": len(unreadable), "stopped_unreadable": stopped_unreadable,
+                  "hours_repaired": len(getattr(self, "repaired", [])),
                   "took_s": round(time.monotonic() - t0, 1), "master": str(master),
                   "picks": int(self.count(master))}
         data = json.loads(snap.read_text(encoding="utf-8"))
