@@ -387,7 +387,13 @@
 "Undo the decision on this flag, and any exclusion or correction made with it?": "Отменить решение по этой отметке и все сделанные по ней исключения или исправления?",
 "Uses the flags from Stage 1, which found no pre-install data to remove.": "Используются отметки этапа 1; данных до установки станций для удаления не найдено.",
 "Where the earthquakes beyond the array come from, from the array check's plane-wave fit, in the catalogues written by Build events. Events the check flagged are shown in grey: their direction is less trustworthy. Sources under the array have no direction.": "Откуда приходят землетрясения за пределами группы станций, по подбору плоской волны в проверке по группе, в каталогах, записанных при сборке событий. События, отмеченные проверкой, показаны серым: их направление менее надёжно. Для источников под группой направления нет.",
-"Write prepared MiniSEED files (only if other software needs them)": "Записывать подготовленные файлы MiniSEED (только если они нужны другим программам)"
+"Write prepared MiniSEED files (only if other software needs them)": "Записывать подготовленные файлы MiniSEED (только если они нужны другим программам)",
+"Built on": "Основано на",
+"Version": "Версия",
+"built": "сборка",
+"data:": "данные:",
+"results:": "результаты:",
+"(results folder not found: drive not connected?)": "(папка результатов не найдена: диск не подключён?)"
 },
 "patterns": [
 [

@@ -61,3 +61,30 @@ def test_every_entry_matches_real_text():
     table = json.load(open(os.path.join(HERE, "workbench", "i18n", "ru.json"), encoding="utf-8"))["text"]
     stale = [k for k in table if k not in strings]
     assert not stale, stale[:10]
+
+
+def test_the_russian_help_mirrors_the_english():
+    from workbench.gui.help_page import SECTIONS, STEPS
+    from workbench.i18n.help_ru import SECTIONS as RS, STEPS as RT
+    assert [k for k, _, _ in RS] == [k for k, _, _ in SECTIONS], "the same sections, in the same order"
+    assert [p for p, _, _ in RT] == [p for p, _, _ in STEPS], "the same steps, on the same pages"
+    for (k, _, en), (_, title, ru) in zip(SECTIONS, RS):
+        assert en.count("<tr>") == ru.count("<tr>"), f"{k}: the same table rows"
+        assert any("\u0400" <= c <= "\u04ff" for c in title + ru), f"{k} is in Russian"
+
+
+def test_help_and_walkthrough_follow_the_language(russian):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench.gui.help_page import HelpDialog, about_text, sections, steps
+    assert sections()[0][1] == "Что делает программа" and steps()[0][1] == "Добро пожаловать"
+    dlg = HelpDialog()
+    assert dlg.index.item(0).text() == "Что делает программа"
+    dlg.show_section("checks")
+    assert "Прямая Вадати" in dlg.text.toHtml()
+    assert "Основано на" in about_text() and "Версия" in about_text()
+    i18n.load("en")
+    assert sections()[0][1] == "What it does"
+    dlg.close()
+    app.processEvents()

@@ -96,6 +96,11 @@ model.</p>""" + _rows([
                                                                      "also sets the S search."),
         ("HQ thresholds", "8 stations, 10 picks, 3 with P and S, P confidence 0.5, geometry passed",
          "Higher: a smaller, cleaner subset."),
+        ("Catalogues to write", "HQ and consensus on", "Off: that catalogue is not written at all."),
+        ("Consensus between, confirmed by at least", "EQTransformer and PhaseNet, 2", "Any two or more pickers; "
+                                                    "higher N: fewer, surer picks; 1 merges every ticked picker."),
+        ("S minus P limit", "constant Vp/Vs", "Any velocity structure: looser, always valid."),
+        ("Hypocentre check", "flag", "Remove drops events no single source fits, and misfitting picks."),
     ]) + """
 <p><b>The array as a second witness.</b> Each event's P picks are fitted with a plane wave: apparent velocity,
 back azimuth and scatter. Beyond the distance where a plane fits within pick error, an event is flagged if its
@@ -104,6 +109,29 @@ distance its S minus P implies, or if its picks scatter beyond pick error. The v
 of each events file; nearer events are reported as not applicable.</p>
 <p><b>Are they more than chance?</b> shifts each station's picks by whole days and regroups ten times; real
 earthquakes do not survive the shift. It needs three or more days.</p>"""),
+    ("checks", "Checks on every event", """
+<p>Every event in the catalogue files carries the verdicts of four checks, and the Events page sums them up per
+picker after each build.</p>
+<p><b>P limit.</b> Two stations d km apart cannot see one earthquake's P more than d / slowest P speed apart
+(Fermat's principle), plus the margin. A break usually means a wrong pick, often a P picked late.</p>
+<p><b>Wadati line.</b> For one source, S minus P grows in a straight line with P time; the slope gives Vp/Vs and
+the line meets zero at the origin time. Judged only when the P times spread enough; otherwise <i>not judged</i>.</p>
+<p><b>One hypocentre.</b> A grid search in the velocity model must fit all of an event's picks within pick error;
+a pick that does not fit is named. The search area and its resolution are derived from the array and the model.</p>
+<p><b>Distance range.</b> The median S minus P turned into a range of distances with the model's own travel times
+over the depths of the crust, instead of one factor.</p>
+<p>The station named as most out of line is found by its <i>deleted residual</i>: its misfit to the line or plane
+through the other stations, so a station far from the rest cannot hide its own error.</p>"""),
+    ("manual", "Measuring against manual picks", """
+<p><b>Project &gt; Compare with manual picks</b> scores each picker against picks made by hand (.ssd or .pks event
+files, a .dat catalogue, or a CSV): precision and recall at several tolerances, timing differences, which manual
+events were found, and the margins measured on your network. <b>Use these measured margins</b> applies them, for
+one picker or all, only when you confirm; the run card records their source. The margins are also shown against
+the matching tolerance: where they level off, the tail of the errors is complete.</p>
+<p><b>Project &gt; Station terms and velocity model</b> uses located manual events: each station's consistent
+delay, whether P-limit breaks come from picks the analyst did not make, and variants of the model scored by
+relocating every event. A suggested model is applied only when you confirm, with a warning when the best value is
+at the edge of the range searched.</p>"""),
     ("agreement", "Page 5, Agreement", """
 <p><b>Needs:</b> events from two or more pickers. <b>Gives:</b> which earthquakes several pickers found and which
 only one did, the overlap between every pair in both directions, a consensus catalogue in the READ_autopick and
@@ -134,6 +162,19 @@ catalogue.</p>"""),
 1.08 and applies the best only with at least 10 events and not at the edge of the range. Local events keep their
 solved depth; regional ones are fixed at 10 km. You can instead export the catalogue to READ_autopick and locate
 there.</p>"""),
+    ("optional", "Optional features", """
+<p>Extras most work does not need stay hidden until ticked in <b>Settings &gt; Optional features</b>; the choice is
+kept on this computer. They appear in a Tools menu or on the page they belong to: <b>Directions</b> (a rose diagram
+of back azimuths), <b>Apply station terms</b>, <b>Export as</b> NonLinLoc, HypoDD or .pks pick files, <b>Own picker
+weights</b>, <b>Signal-to-noise per pick</b>, <b>Event types (VT/LP)</b> and a <b>Run report</b> in one HTML file.
+A feature that is switched off is never applied, whatever was chosen before.</p>"""),
+    ("settings", "Settings", """
+<p><b>Picker history</b>: one row per picker for every Build events, kept on this computer, as rates per station
+per day and shares, so runs of any length compare; complete pick runs only unless you include the others.
+<b>Background</b>: a photo behind the start page only, with its visibility. <b>Language / Язык</b>: English or
+Russian, applied at the next start; files the program writes stay in English.</p>
+<p><b>Without the window</b>: the command line <i>catalogue-workbench</i> runs the same engine (events, compare,
+calibrate, synthetic, models, selftest).</p>"""),
     ("pickers", "Which picker when", """
 <p><b>EQTransformer</b> is the most conservative on volcanic data: the fewest picks and the most plausible rate.
 <b>PhaseNet</b> picks more and is a good partner for a consensus. <b>VolPick</b> models are retrained on volcanic
@@ -166,6 +207,15 @@ minimum confidence.</p>
 <p>Anything else is in %USERPROFILE%\\.catalogue_workbench\\crash.txt; send that file with a report.</p>"""),
 ]
 
+def sections():
+    """The Help in the interface language: the Russian version when Russian is chosen."""
+    from .. import i18n
+    if i18n.language() == "ru":
+        from ..i18n.help_ru import SECTIONS as RU
+        return RU
+    return SECTIONS
+
+
 PAGE_SECTION = ["open", "prepare", "pick", "events", "agreement", "waveforms", "catalogue", "locate"]
 
 
@@ -179,7 +229,8 @@ class HelpDialog(QDialog):
         self.index.setMaximumWidth(230)
         self.text = QTextBrowser()
         self.text.setOpenExternalLinks(True)
-        for key, title, _ in SECTIONS:
+        self.sections = sections()
+        for key, title, _ in self.sections:
             it = QListWidgetItem(title)
             it.setData(Qt.UserRole, key)
             self.index.addItem(it)
@@ -189,12 +240,12 @@ class HelpDialog(QDialog):
         self.show_section("overview")
 
     def _show_row(self, row):
-        if 0 <= row < len(SECTIONS):
-            key, title, body = SECTIONS[row]
+        if 0 <= row < len(self.sections):
+            key, title, body = self.sections[row]
             self.text.setHtml(f"<h2>{title}</h2>{body}")
 
     def show_section(self, key):
-        row = next((i for i, (k, _, _) in enumerate(SECTIONS) if k == key), 0)
+        row = next((i for i, (k, _, _) in enumerate(self.sections) if k == key), 0)
         self.index.setCurrentRow(row)
         self._show_row(row)
 
@@ -208,6 +259,7 @@ def build_date():
 
 
 def about_text():
+    from ..i18n import tr
     from ..project import software_versions
     try:
         libs = software_versions()
@@ -218,10 +270,10 @@ def about_text():
             f"<p>Akinrinsola Joshua Agbelusi<br>"
             f"<a href='mailto:Akinrinsola.Agbelusi@skoltech.ru'>Akinrinsola.Agbelusi@skoltech.ru</a><br>"
             f"<a href='https://berry-szn.github.io'>berry-szn.github.io</a></p>"
-            f"<p><b>Built on</b><br>ObsPy, SeisBench, PyOcto</p>"
-            f"<p><b>Pickers</b><br>PhaseNet, Zhu and Beroza, 2019<br>EQTransformer, Mousavi et al., 2020<br>"
+            f"<p><b>{tr('Built on')}</b><br>ObsPy, SeisBench, PyOcto</p>"
+            f"<p><b>{tr('Pickers')}</b><br>PhaseNet, Zhu and Beroza, 2019<br>EQTransformer, Mousavi et al., 2020<br>"
             f"EdgePhase, Feng et al., 2022<br>PhaseNO, Sun et al., 2023<br>VolPick, Zhong and Tan, 2024</p>"
-            f"<p style='color:#5B6670'>Version {__version__}, built {build_date()}<br>"
+            f"<p style='color:#5B6670'>{tr('Version')} {__version__}, {tr('built')} {build_date()}<br>"
             f"Python {sys.version.split()[0]}{' (packaged)' if getattr(sys, 'frozen', False) else ''}<br>{lib_lines}</p>")
 
 
@@ -257,8 +309,16 @@ STEPS = [
                          "earthquakes several found, which only one did, and a consensus catalogue."),
     (5, "7. Waveforms", "Choose a catalogue and click an event: the picks should sit on the arrivals. This is the "
                         "check that catches everything."),
-    (6, "8. Catalogue", "Run the geometric check and look at hour of day. Locate on page 7 is optional."),
+    (6, "8. Catalogue", "Run the geometric check and look at hour of day. Locate on page 8 is optional."),
 ]
+
+
+def steps():
+    from .. import i18n
+    if i18n.language() == "ru":
+        from ..i18n.help_ru import STEPS as RU
+        return RU
+    return STEPS
 
 
 class Walkthrough(QDialog):
@@ -270,7 +330,7 @@ class Walkthrough(QDialog):
         self.resize(520, 260)
         lay = QVBoxLayout(self)
         self.pages = QStackedWidget()
-        for tab, title, text in STEPS:
+        for tab, title, text in steps():
             w = QWidget()
             wl = QVBoxLayout(w)
             t = QLabel(title)
@@ -297,17 +357,17 @@ class Walkthrough(QDialog):
         self._step(0)
 
     def _step(self, k):
-        i = max(0, min(len(STEPS) - 1, self.pages.currentIndex() + k))
+        i = max(0, min(len(steps()) - 1, self.pages.currentIndex() + k))
         self.pages.setCurrentIndex(i)
         self.back.setEnabled(i > 0)
-        self.next.setText("Finish" if i == len(STEPS) - 1 else "Next")
-        self.go.setEnabled(STEPS[i][0] is not None and self.main.project is not None)
-        if k > 0 and i == len(STEPS) - 1 and self.next.text() == "Finish" and getattr(self, "_at_end", False):
+        self.next.setText("Finish" if i == len(steps()) - 1 else "Next")
+        self.go.setEnabled(steps()[i][0] is not None and self.main.project is not None)
+        if k > 0 and i == len(steps()) - 1 and self.next.text() == "Finish" and getattr(self, "_at_end", False):
             self.close()
-        self._at_end = i == len(STEPS) - 1
+        self._at_end = i == len(steps()) - 1
 
     def _go(self):
-        tab = STEPS[self.pages.currentIndex()][0]
+        tab = steps()[self.pages.currentIndex()][0]
         if tab is not None and self.main.project is not None:
             self.main.stack.setCurrentIndex(1)
             self.main.tabs.setCurrentIndex(tab)

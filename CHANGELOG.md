@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0rc13
+
+- Help brought up to date: new sections on the checks on every event (P limit, Wadati line, one hypocentre, distance
+  range, the deleted residual), measuring against manual picks (measured and per-picker margins, the tolerance curve,
+  station terms and the model), the optional features, and the settings (picker history, background, language, the
+  command line); the Events table lists the catalogue, consensus, S minus P limit and hypocentre settings.
+- Russian Help and walkthrough (workbench/i18n/help_ru.py), with the same sections, tables and steps as the English,
+  checked by a test; the About labels and the recent-projects list follow the language too.
+- Fixed: the walkthrough's last step said Locate was on page 7 (it is page 8); the crash file's path showed doubled
+  backslashes.
+
 ## 1.0.0rc12
 
 - Russian interface: Settings > Language / Язык (English or Русский, applied at the next start). One table of

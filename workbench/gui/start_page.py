@@ -284,8 +284,10 @@ class StartPage(QWidget):
         for r in recent_projects():
             out = Path(r.get("out", ""))
             here = (out / "project.json").exists()
-            it = QListWidgetItem(f"{Path(r.get('data', '')).name}\n    data: {r.get('data')}\n    results: {out}"
-                                 + ("" if here else "\n    (results folder not found: drive not connected?)"))
+            from ..i18n import tr
+            it = QListWidgetItem(f"{Path(r.get('data', '')).name}\n    {tr('data:')} {r.get('data')}\n    "
+                                 f"{tr('results:')} {out}"
+                                 + ("" if here else "\n    " + tr("(results folder not found: drive not connected?)")))
             it.setData(Qt.UserRole, str(out))
             if not here:
                 it.setForeground(Qt.gray)
