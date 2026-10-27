@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0rc7
+
+- Optional feature, Event types (VT/LP) (Tools > Event types): the frequency index of every event (Buurman and West
+  2010: high-band over low-band spectral amplitude on the vertical after each P pick, median over stations). The
+  boundary between VT and LP is fitted to the events with a two-group Gaussian mixture, deterministic, kept only when
+  the Bayesian information criterion prefers two groups, there are at least 30 events and each group holds at least
+  5; events between the groups are "unclear". Otherwise only the index is given, with the reason. The bands
+  (Augustine's by default), the window and these minimums are settings, saved with the fit in fit.json.
+
 ## 1.0.0rc6
 
 - Optional feature, Signal-to-noise per pick (Tools > Signal-to-noise): for every pick of a run, the RMS amplitude in

@@ -5,7 +5,7 @@ workbench groups them into earthquakes using limits derived from your own statio
 checks the result, measures it against manual picks, and writes catalogues for READ_autopick, LOTOS and other tools.
 Built for local and volcanic networks, and kept free of numbers tuned to any one network.
 
-Version 1.0.0rc6. Licence: GPL-3.0-or-later.
+Version 1.0.0rc7. Licence: GPL-3.0-or-later.
 
 ## What it does
 
@@ -47,7 +47,7 @@ document attached to each release.
 Extras that most work does not need are hidden until switched on in **Settings > Optional features**, so the main
 screen stays simple. Available now: **Directions**, a rose diagram of back azimuths from the array check; **Apply
 station terms** from a calibration run; **Exports** for NonLinLoc and HypoDD; **Own picker weights** saved with
-SeisBench; **Signal-to-noise** per pick.
+SeisBench; **Signal-to-noise** per pick; **Event types (VT/LP)** from the frequency index.
 
 ## Install
 

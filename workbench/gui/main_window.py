@@ -901,6 +901,8 @@ class MainWindow(QMainWindow):
             self.tools_menu.addAction(QAction("Directions (rose diagram)...", self, triggered=self.open_directions))
         if on.get("snr"):
             self.tools_menu.addAction(QAction("Signal-to-noise per pick...", self, triggered=self.open_snr))
+        if on.get("event_types"):
+            self.tools_menu.addAction(QAction("Event types (VT/LP)...", self, triggered=self.open_event_types))
         if on.get("exports"):
             self.tools_menu.addAction(QAction("Export for NonLinLoc and HypoDD...", self, triggered=self.export_locators))
         self.tools_menu.menuAction().setVisible(bool(self.tools_menu.actions()))
@@ -951,6 +953,15 @@ class MainWindow(QMainWindow):
             f"{d['picker']}: NonLinLoc {d['events_nonlinloc']} events; HypoDD {d['events_hypodd']} located events"
             for d in done) + f"\n\nIn {cat / 'exports'}")
         return done
+
+    def open_event_types(self):
+        from .event_types_dialog import EventTypesDialog
+        if self.project is None:
+            QMessageBox.information(self, "No project", "Open a project first.")
+            return None
+        self.event_types_dialog = EventTypesDialog(self)
+        self.event_types_dialog.show()
+        return self.event_types_dialog
 
     def open_directions(self):
         from .directions_dialog import DirectionsDialog

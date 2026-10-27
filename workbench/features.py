@@ -23,6 +23,9 @@ FEATURES = {
     "snr": ("Signal-to-noise per pick",
             "For every pick of a run, the band-passed amplitude after the pick over the amplitude before it, from the "
             "same data the pickers saw: an independent look at the picks. Adds Tools > Signal-to-noise."),
+    "event_types": ("Event types (VT/LP)",
+                    "The frequency index of every event, and VT, LP or unclear only where the events form two groups; "
+                    "the boundary is fitted to the data. Adds Tools > Event types."),
 }
 
 
