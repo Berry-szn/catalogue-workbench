@@ -1,6 +1,6 @@
 """Automatic picks and events against manual ones.
 
-Readers recognise a format by its content, not its file name: DIMAS event reports (.ssd), DIMAS pick lists (.pks),
+Readers recognise a format by its content, not its file name: event reports (.ssd), pick lists (.pks),
 the catalogue format this application writes (.dat), and CSV with station, phase and time columns. Files with the
 same name stem are one event.
 
@@ -350,7 +350,7 @@ def run_benchmark(out_dir, manual_paths, picks, s, coords, model, pickers=None, 
     out.mkdir(parents=True, exist_ok=True)
     manual, notes = read_manual(manual_paths)
     if not manual:
-        raise ValueError("No manual events were found in what was chosen (DIMAS .ssd or .pks, a .dat catalogue, or a "
+        raise ValueError("No manual events were found in what was chosen (.ssd or .pks event files, a .dat catalogue, or a "
                          "CSV with station, phase and time).")
     common = {st for e in manual for st, _, _ in e["picks"]} & set(picks["station"])
     if not common:

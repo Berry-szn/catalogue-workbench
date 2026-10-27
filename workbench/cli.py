@@ -168,7 +168,7 @@ def build_parser():
     q.add_argument("--classes", help="for example local=2.5,intermediate=10,regional")
     q.add_argument("--station-terms", help="station_terms.csv from `calibrate`: correct picks by significant terms")
     q.set_defaults(func=cmd_events)
-    q = sub.add_parser("compare", help="score pickers against manual picks (DIMAS .ssd/.pks, .dat or CSV)")
+    q = sub.add_parser("compare", help="score pickers against manual picks (.ssd or .pks event files, .dat or CSV)")
     common(q)
     q.add_argument("--manual", nargs="+", required=True, help="folders or files of manual picks")
     q.add_argument("--pickers", nargs="*", help="pickers to score (default: all in the pick file)")

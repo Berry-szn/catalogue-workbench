@@ -907,8 +907,10 @@ class MainWindow(QMainWindow):
             self.tools_menu.addAction(QAction("Signal-to-noise per pick...", self, triggered=self.open_snr))
         if on.get("event_types"):
             self.tools_menu.addAction(QAction("Event types (VT/LP)...", self, triggered=self.open_event_types))
+        if on.get("run_report"):
+            self.tools_menu.addAction(QAction("Run report...", self, triggered=self.make_report))
         if on.get("exports"):
-            self.tools_menu.addAction(QAction("Export for NonLinLoc, HypoDD and DIMAS...", self, triggered=self.export_locators))
+            self.tools_menu.addAction(QAction("Export as...", self, triggered=self.export_locators))
         self.tools_menu.menuAction().setVisible(bool(self.tools_menu.actions()))
         if hasattr(self, "events_page"):
             self.events_page.apply_features()
@@ -961,7 +963,7 @@ class MainWindow(QMainWindow):
         ev = self.events_page
         s, _ = ev.resolved()
         model = ev.current_model()[0]
-        from ..exports import export_dimas
+        from ..exports import export_pks
         import pandas as _pd
         src = ev.source.currentData()
         try:
@@ -972,11 +974,11 @@ class MainWindow(QMainWindow):
         for p in pickers:
             sp = settings_for(s, p, dict(ev.coords), model)[0]
             d = export(str(cat), p, dict(ev.coords), *pick_sigmas(sp.e_p, sp.e_sp))
-            d.update(export_dimas(str(cat), p, dict(ev.coords), tids))
+            d.update(export_pks(str(cat), p, dict(ev.coords), tids))
             done.append(d)
         QMessageBox.information(self, "Exported", "\n".join(
             f"{d['picker']}: NonLinLoc {d['events_nonlinloc']} events; HypoDD {d['events_hypodd']} located events; "
-            f"DIMAS {d['events_dimas']} .pks files"
+            f".pks pick files {d['events_pks']}"
             for d in done) + f"\n\nIn {cat / 'exports'}")
         return done
 
@@ -988,6 +990,18 @@ class MainWindow(QMainWindow):
         self.event_types_dialog = EventTypesDialog(self)
         self.event_types_dialog.show()
         return self.event_types_dialog
+
+    def make_report(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from ..report import make
+        if self.project is None:
+            QMessageBox.information(self, "No project", "Open a project first.")
+            return None
+        path = make(self.project.dir)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        self.statusBar().showMessage(f"Report written to {path}", 15000)
+        return path
 
     def open_directions(self):
         from .directions_dialog import DirectionsDialog

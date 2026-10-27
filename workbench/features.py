@@ -14,10 +14,10 @@ FEATURES = {
                       "Correct each pick by its station's significant term from a Station terms and velocity model run "
                       "before grouping and checking; the catalogue files keep the observed times. Adds a Station terms "
                       "box to the Events page."),
-    "exports": ("Exports for NonLinLoc, HypoDD and DIMAS",
+    "exports": ("Export as NonLinLoc, HypoDD or .pks pick files",
                 "A picker's catalogue in NonLinLoc's NLLOC_OBS format (pick errors from the margins), and HypoDD's "
-                "phase.dat and station.dat for events the hypocentre check located, and one DIMAS .pks file per event for "
-                "correction by an analyst. Adds Tools > Export."),
+                "phase.dat and station.dat for events the hypocentre check located, and one .pks pick file per event for "
+                "correction by an analyst. Adds Tools > Export as."),
     "own_weights": ("Own picker weights",
                     "Pick with your own PhaseNet or EQTransformer weights, saved with SeisBench's model.save(), "
                     "alongside the published ones. Adds a box to the Pick page."),
@@ -27,6 +27,9 @@ FEATURES = {
     "event_types": ("Event types (VT/LP)",
                     "The frequency index of every event, and VT, LP or unclear only where the events form two groups; "
                     "the boundary is fitted to the data. Adds Tools > Event types."),
+    "run_report": ("Run report",
+                   "The whole project in one HTML file with its pictures, read from the project's own files, to open "
+                   "in any browser, e-mail or print. Adds Tools > Run report."),
 }
 
 

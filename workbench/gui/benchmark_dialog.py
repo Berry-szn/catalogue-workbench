@@ -21,7 +21,7 @@ class BenchmarkDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.addWidget(hint("Scores each picker against picks made by hand: precision and recall at several tolerances, "
                            "the timing differences, which manual events were found, and the margins measured on this "
-                           "network. Reads DIMAS .ssd and .pks files, a .dat catalogue, or a CSV with station, phase "
+                           "network. Reads .ssd and .pks event files, a .dat catalogue, or a CSV with station, phase "
                            "and time."))
         form = QFormLayout()
         row = QHBoxLayout()

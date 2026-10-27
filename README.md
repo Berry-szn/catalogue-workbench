@@ -5,7 +5,7 @@ workbench groups them into earthquakes using limits derived from your own statio
 checks the result, measures it against manual picks, and writes catalogues for READ_autopick, LOTOS and other tools.
 Built for local and volcanic networks, and kept free of numbers tuned to any one network.
 
-Version 1.0.0rc9. Licence: GPL-3.0-or-later.
+Version 1.0.0rc10. Licence: GPL-3.0-or-later.
 
 ## What it does
 
@@ -37,7 +37,7 @@ document attached to each release.
 ## Measuring the catalogue
 
 - **Compare with manual picks**: precision and recall at several tolerances, timing residuals, manual events found,
-  and the margins measured on your own network. Reads DIMAS `.ssd` and `.pks` files, `.dat` catalogues and CSV.
+  and the margins measured on your own network. Reads `.ssd` and `.pks` event files, `.dat` catalogues and CSV.
 - **Station terms and velocity model**: station delays, which stations take part in breaks of the P limit, and
   variants of the model scored against located events.
 - **Synthetic data with a known answer** from any station list and model, for testing.
@@ -46,8 +46,8 @@ document attached to each release.
 
 Extras that most work does not need are hidden until switched on in **Settings > Optional features**, so the main
 screen stays simple. Available now: **Directions**, a rose diagram of back azimuths from the array check; **Apply
-station terms** from a calibration run; **Exports** for NonLinLoc, HypoDD and DIMAS; **Own picker weights** saved with
-SeisBench; **Signal-to-noise** per pick; **Event types (VT/LP)** from the frequency index.
+station terms** from a calibration run; **Export as** NonLinLoc, HypoDD or `.pks` pick files; **Own picker weights** saved with
+SeisBench; **Signal-to-noise** per pick; **Event types (VT/LP)** from the frequency index; a **Run report** in one HTML file.
 
 ## Install
 

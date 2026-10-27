@@ -125,7 +125,7 @@ class CataloguePage(QWidget):
 
         cmp = QWidget()
         cl = QVBoxLayout(cmp)
-        cl.addWidget(hint("Match events with another catalogue by origin time, for example a manual DIMAS "
+        cl.addWidget(hint("Match events with another catalogue by origin time, for example a manual "
                           "catalogue or a regional one. Located events can also be required to lie close."))
         row = QHBoxLayout()
         self.other = QComboBox()

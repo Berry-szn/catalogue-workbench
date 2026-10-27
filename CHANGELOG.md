@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0rc10
+
+- Optional feature, Run report (Tools > Run report): the whole project in one self-contained HTML file with its
+  pictures embedded, read from the project's own files (data, pick runs and whether each is complete, events per
+  picker, the checks on every event, the derived limits, chance tests, the latest comparison with manual picks and
+  calibration, directions, event types, and the input checksums), to open in any browser, e-mail or print. Sections
+  with nothing behind them are left out.
+- Wording: the application names file formats, not one program: Tools > Export as (NonLinLoc, HypoDD, .pks pick
+  files); comparisons read .ssd and .pks event files.
+
 ## 1.0.0rc9
 
 - Fixed: LOTOS station files give depth below sea level in kilometres, negative above it; they were read as
@@ -9,7 +19,7 @@
   kilometres and none above zero is now read as depth, with a note giving the highest station; a CSV is never
   flipped (an ocean-bottom network keeps its negative elevations). Project > Station elevation unit offers the choice.
 - Fixed: the HypoDD station file wrote elevations held in kilometres as if they were metres (0 instead of 385).
-- Exports gain DIMAS: one .pks file per event, laid out as DIMAS writes them, for correction by an analyst and
+- Export as .pks pick files: one per event, for correction by an analyst in a program that reads them, and
   reading back with Compare with manual picks; values the catalogue does not hold are written as stated in a README.
 
 ## 1.0.0rc8

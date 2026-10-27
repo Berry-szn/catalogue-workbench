@@ -77,11 +77,12 @@ def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None):
     return summary
 
 
-def export_dimas(catalogue_dir, picker, coords, trace_ids=None, band="HH", out_dir=None):
-    """One .pks file per event, laid out as DIMAS writes them (#T and #G lines, Windows line ends), so an analyst can
-    open and correct the picks in DIMAS and the corrected files can be read back with Compare with manual picks.
+def export_pks(catalogue_dir, picker, coords, trace_ids=None, band="HH", out_dir=None):
+    """One .pks pick file per event (#T and #G lines, Windows line ends), so an analyst can open and correct the
+    picks in a program that reads this format, and the corrected files can be read back with Compare with manual
+    picks.
     Not held by the catalogue, so written as stated: polarity ?, quality e, level 0, weight 1, channel band + Z for P
-    and + E for S, and the network and location from the pick run's trace ids (XX and 00 without them). DIMAS's own
+    and + E for S, and the network and location from the pick run's trace ids (XX and 00 without them). Display-filter
     filter notes in brackets are left out. Elevations are in metres."""
     folder = os.path.join(catalogue_dir, "catalogues", picker)
     pk = pd.read_csv(os.path.join(folder, f"picks_{picker}_ALL.dat"), dtype={"event_id": str})
@@ -109,7 +110,7 @@ def export_dimas(catalogue_dir, picker, coords, trace_ids=None, band="HH", out_d
             fh.write("\r\n".join(lines) + "\r\n")
         n += 1
     with open(os.path.join(out, "README.txt"), "w", encoding="utf-8") as fh:
-        fh.write(f"{n} events of {picker}, one .pks file each, for correction in DIMAS. Written as stated where the "
+        fh.write(f"{n} events of {picker}, one .pks pick file each, for correction by an analyst. Written as stated where the "
                  f"catalogue holds no value: polarity ?, quality e, level 0, weight 1, channel {band}Z for P and "
                  f"{band}E for S. Read the corrected files back with Project > Compare with manual picks.\n")
-    return {"picker": picker, "events_dimas": n, "folder": out}
+    return {"picker": picker, "events_pks": n, "folder": out}
