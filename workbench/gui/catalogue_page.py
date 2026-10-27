@@ -39,7 +39,7 @@ class CataloguePage(QWidget):
         self.choice.setMinimumWidth(380)
         top.addWidget(self.choice, 1)
         b = QPushButton("Open a catalogue file...")
-        b.setToolTip("A catalogue in the notebooks' pick format, such as picks.dat or catalogue_*.csv")
+        b.setToolTip("A pick catalogue (event, station, phase and time), such as picks.dat or catalogue_*.csv")
         b.clicked.connect(self._open_external)
         top.addWidget(b)
         lay.addLayout(top)
@@ -150,7 +150,7 @@ class CataloguePage(QWidget):
         exp = QWidget()
         el = QVBoxLayout(exp)
         el.addWidget(hint("Exports the events shown, after the filters above, to 05_catalogue in the results folder: an "
-                          "events table, the picks in the notebooks' format and in blocks, and QuakeML with "
+                          "events table, the picks as a table and in blocks, and QuakeML with "
                           "origins, picks and arrivals."))
         row = QHBoxLayout()
         for text, slot in (("Export CSV", self._export_csv), ("Export QuakeML", self._export_qml),

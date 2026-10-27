@@ -45,8 +45,8 @@ VELOCITY_PRESETS = {
         "depth": [0.0, 4.0, 15.0, 30.0, 40.0, 70.0, 120.0],
         "vp": [2.71, 2.83, 4.50, 6.00, 7.00, 7.90, 8.10],
         "vs": [1.75, 1.84, 2.60, 3.45, 4.00, 4.45, 4.55],
-        "note": "Gorely to 4 km (Kuznetsov and Koulakov 2017); deeper values are generic filler, as in "
-                "the Mendeleev notebook. A stand-in until a regional model arrives."},
+        "note": "Gorely to 4 km (Kuznetsov and Koulakov 2017); deeper values are generic filler. A "
+                "stand-in until a regional model arrives."},
     "Gorely-Mutnovsky local (Kuznetsov and Koulakov 2017)": {
         "depth": [0.0, 4.0, 30.0], "vp": [2.71, 2.83, 5.10], "vs": [1.75, 1.84, 3.19],
         "note": "Published local model. Best for events under the network; not for regional events."},
@@ -59,7 +59,7 @@ VELOCITY_PRESETS = {
         "depth": [0.0, 1.0, 3.0, 5.0, 8.0, 11.0, 14.0, 18.0, 25.0, 40.0],
         "vp": [3.4, 3.8, 4.0, 4.5, 5.5, 6.1, 6.4, 7.0, 7.4, 7.8],
         "vs": [round(v / 1.73, 2) for v in [3.4, 3.8, 4.0, 4.5, 5.5, 6.1, 6.4, 7.0, 7.4, 7.8]],
-        "note": "Derived from the avacha.gdg travel-time curve in the Bannie notebook, Vs = Vp / 1.73."},
+        "note": "Derived from the avacha.gdg travel-time curve, Vs = Vp / 1.73."},
 }
 DEFAULT_PRESET = next(iter(VELOCITY_PRESETS))
 

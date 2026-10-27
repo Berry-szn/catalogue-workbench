@@ -850,20 +850,34 @@ class EventsPage(QWidget):
         if not path or not path.exists():
             self.checks_text.setText("")
             return
-        rows = []
-        for r in pd.read_csv(path).to_dict("records"):
-            bits = []
-            if r.get("hypo_tested_ALL") == r.get("hypo_tested_ALL"):
-                bits.append(f"hypocentre: {int(r['hypo_tested_ALL'])} tested, "
-                            f"{100 * (r.get('share_hypo_no_single_source_ALL') or 0):.0f} per cent fit no single source")
-            if r.get("wadati_judged_ALL") == r.get("wadati_judged_ALL"):
-                bits.append(f"Wadati: {int(r['wadati_judged_ALL'])} judged, "
-                            f"{100 * (r.get('share_wadati_inconsistent_ALL') or 0):.0f} per cent off the line")
-            if r.get("share_violating_P_ALL") == r.get("share_violating_P_ALL"):
-                bits.append(f"P limit broken by {100 * r['share_violating_P_ALL']:.0f} per cent")
-            rows.append(f"<b>{r['picker']}</b>: " + "; ".join(bits))
+        def val(r, k):
+            """A value of the summary, or None when the column is missing (a catalogue from an earlier version)
+            or the cell is empty."""
+            v = r.get(k)
+            return None if v is None or v != v else v
+        rows, old = [], False
+        try:
+            for r in pd.read_csv(path).to_dict("records"):
+                bits = []
+                if val(r, "hypo_tested_ALL") is not None:
+                    bits.append(f"hypocentre: {int(val(r, 'hypo_tested_ALL'))} tested, "
+                                f"{100 * (val(r, 'share_hypo_no_single_source_ALL') or 0):.0f} per cent fit no single source")
+                if val(r, "wadati_judged_ALL") is not None:
+                    bits.append(f"Wadati: {int(val(r, 'wadati_judged_ALL'))} judged, "
+                                f"{100 * (val(r, 'share_wadati_inconsistent_ALL') or 0):.0f} per cent off the line")
+                if val(r, "share_violating_P_ALL") is not None:
+                    bits.append(f"P limit broken by {100 * val(r, 'share_violating_P_ALL'):.0f} per cent")
+                old = old or "hypo_tested_ALL" not in r
+                rows.append(f"<b>{r.get('picker', '')}</b>: " + ("; ".join(bits) or "no checks recorded"))
+        except Exception as exc:                    # a summary that cannot be read never breaks the page
+            import logging
+            logging.getLogger(__name__).warning("checks summary not shown: %s", exc)
+            self.checks_text.setText("")
+            return
         self.checks_text.setText("Checks on every event (05_catalogue/summary.csv; each event's verdicts are in its "
-                                 "events file):<br>" + "<br>".join(rows))
+                                 "events file):<br>" + "<br>".join(rows) +
+                                 ("<br>This catalogue was built with an earlier version: build the events again for "
+                                  "the hypocentre and Wadati checks." if old else ""))
 
     def show_results(self):
         self._show_checks()

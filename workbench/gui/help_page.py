@@ -138,7 +138,7 @@ only one did, the overlap between every pair in both directions, a consensus cat
 LOTOS format, and figures for slides.</p>
 <p>Two events are the same earthquake when they share P picks at two or more stations, each within the
 merge-duplicates tolerance. Tick the pickers that count, choose how many must agree and, if you want, one that
-must be among them (PhaseNet as an anchor reproduces the Mendeleev rule). An unticked picker still has its own
+must be among them (for example PhaseNet as an anchor). An unticked picker still has its own
 catalogue; it simply does not count.</p>
 <p><b>Earthquakes confirmed by N pickers</b> keeps each picker's own grouping and writes the version seen on the
 most stations, its picks only. <b>Picks confirmed by N pickers, then re-associated</b> keeps the arrivals several

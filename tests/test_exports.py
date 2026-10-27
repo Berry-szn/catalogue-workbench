@@ -83,3 +83,35 @@ def test_dimas_files_read_back_identically(tmp_path):
     assert got == want, "every pick comes back, at the same time"
     one = open(os.path.join(r["folder"], sorted(f for f in os.listdir(r["folder"]) if f.endswith(".pks"))[0]), "rb").read()
     assert b"\r\n" in one and b" 00-HHZ SY P ? e " in one and b" 385!" in one
+
+
+def test_export_as_asks_and_writes_only_what_was_chosen(tmp_path):
+    import shutil
+    from types import SimpleNamespace
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench.gui.main_window import MainWindow
+    co, cat = _catalogue(tmp_path)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    shutil.move(str(cat), str(proj / "05_catalogue"))
+    win = MainWindow()
+    win.project = SimpleNamespace(dir=proj, settings={})
+    win.events_page.project = win.project
+    win.events_page.coords = co
+    dlg = win.export_locators()
+    assert list(dlg.pickers) == ["Synthetic"] and not dlg.export_btn.isEnabled(), "nothing is written until asked"
+    dlg.formats["nonlinloc"].setChecked(True)
+    assert dlg.export_btn.isEnabled()
+    dlg.run()
+    out = proj / "05_catalogue" / "exports" / "Synthetic"
+    assert (out / "nlloc_obs.txt").exists() and not (out / "hypodd_phase.dat").exists() and not (out / "pks").exists()
+    dlg.formats["nonlinloc"].setChecked(False)
+    dlg.formats["pks"].setChecked(True)
+    dlg.run()
+    assert any(f.suffix == ".pks" for f in (out / "pks").iterdir()) and ".pks pick files" in dlg.report.text()
+    win.events_page.project = None
+    win.project = None
+    win.close()
+    app.processEvents()

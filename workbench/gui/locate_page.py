@@ -80,10 +80,8 @@ class LocatePage(QWidget):
     def _build(self):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 8)
-        lay.addWidget(hint("PyOcto associates and locates in one go, with a 1D velocity model, the way the "
-                           "Mendeleev notebooks do. Events within the local radius keep their solved depth; "
-                           "regional events are fixed at 10 km, since a small network cannot resolve their "
-                           "depth. Files go to 04_located in the results folder."))
+        lay.addWidget(hint("Locates events with PyOcto, using the velocity model below. Local events keep their "
+                           "depth; regional events are fixed at 10 km. Results go to 04_located."))
         split = QSplitter(Qt.Horizontal)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -98,7 +96,7 @@ class LocatePage(QWidget):
         self.source.activated.connect(self._source_chosen)
         self.p_min = dspin(0.0, 0.99, 0.5, 0.05)
         form.addRow("Minimum confidence", self.p_min)
-        form.addRow("", hint("The notebooks cut at 0.5 so PyOcto sees thousands of picks, not hundreds of thousands."))
+        form.addRow("", hint("Picks below this confidence are left out, so PyOcto sees thousands of picks, not hundreds of thousands."))
         self.stations_note = QLabel("")
         self.stations_note.setWordWrap(True)
         form.addRow("Stations", self.stations_note)
@@ -164,7 +162,7 @@ class LocatePage(QWidget):
         ll.addWidget(abox)
         row = QHBoxLayout()
         self.scale_btn = QPushButton("Choose the scale")
-        self.scale_btn.setToolTip("Koulakov's rule: locate the first month with the model scaled by 0.92 to "
+        self.scale_btn.setToolTip("Locate the first month with the model scaled by 0.92 to "
                                   "1.08 and keep the scale with the lowest mean residual.")
         self.scale_btn.clicked.connect(self.start_scale)
         self.run_btn = QPushButton("Locate")

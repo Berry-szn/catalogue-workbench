@@ -103,7 +103,7 @@ class PickPage(QWidget):
         self.own_box.setVisible(_FT.enabled("own_weights"))
         form.addRow("", hint("Each picker has its own threshold; the starting values are its authors': VolPick "
                              "PhaseNet 0.39 and VolPick EQTransformer 0.22 from their weights, PhaseNO 0.3, EdgePhase "
-                             "0.05, and 0.3 for PhaseNet and EQTransformer as in the notebooks. A run's folder name "
+                             "0.05, and 0.3 for PhaseNet and EQTransformer, a common starting value. A run's folder name "
                              "records each picker's thresholds, so changing one starts a new run instead of mixing "
                              "results. Hover over a picker for its source."))
         form.addRow("Preprocessing", QLabel("Demean only"))

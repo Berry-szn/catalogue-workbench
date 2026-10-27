@@ -18,7 +18,7 @@ def _removed(text):
     return {(m.group(1), m.group(2)) for m in re.finditer(r"(\S+) ([PS]) \(", str(text or ""))}
 
 
-def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None):
+def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None, nonlinloc=True, hypodd=True):
     folder = os.path.join(catalogue_dir, "catalogues", picker)
     ev = pd.read_csv(os.path.join(folder, f"events_{picker}.csv"), dtype={"event_id": str})
     pk = pd.read_csv(os.path.join(folder, f"picks_{picker}_ALL.dat"), dtype={"event_id": str})
@@ -35,11 +35,18 @@ def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None):
             lines.append(f"{r.station:<6} ?    ?    ? {r.phase:<6} ? {r.t:%Y%m%d} {r.t:%H%M} {sec:7.4f} GAU "
                          f"{err:9.2e} -1.00e+00 -1.00e+00 -1.00e+00 1")
         lines.append("")
-    with open(os.path.join(out, "nlloc_obs.txt"), "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines))
+    if nonlinloc:
+        with open(os.path.join(out, "nlloc_obs.txt"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines))
 
     # HypoDD: events with one source, from that origin, without the picks the check removed
     ok = ev[ev["hypo_check"].fillna("").str.startswith("consistent") & ev["hypo_lat"].notna()] if "hypo_check" in ev else ev.iloc[0:0]
+    if "hypo_check" not in ev:
+        why_none = "this catalogue was built with an earlier version, without the hypocentre check: build the events again"
+    elif not len(ok):
+        why_none = "no event passed the hypocentre check"
+    else:
+        why_none = ""
     phase, ids, n_picks = [], [], 0
     for k, e in enumerate(ok.itertuples(index=False), start=1):
         t0 = pd.Timestamp(e.hypo_origin_UTC, tz="UTC")
@@ -54,26 +61,30 @@ def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None):
             phase.append(f"{r.station:<7} {tt:8.3f} {float(r.confidence):6.3f} {r.phase}")
             n_picks += 1
         ids.append({"hypodd_id": k, "event_id": e.event_id})
-    with open(os.path.join(out, "hypodd_phase.dat"), "w", encoding="utf-8") as fh:
-        fh.write("\n".join(phase) + ("\n" if phase else ""))
-    pd.DataFrame(ids, columns=["hypodd_id", "event_id"]).to_csv(os.path.join(out, "hypodd_ids.csv"), index=False)
-    used = sorted(set(pk["station"]))
-    with open(os.path.join(out, "hypodd_station.dat"), "w", encoding="utf-8") as fh:
-        for sta in used:
-            if sta in coords:
-                lat, lon, elev_km = coords[sta]
-                fh.write(f"{sta:<7} {lat:9.4f} {lon:10.4f} {elev_km * 1000.0:7.0f}\n")
+    if hypodd:
+        with open(os.path.join(out, "hypodd_phase.dat"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(phase) + ("\n" if phase else ""))
+        pd.DataFrame(ids, columns=["hypodd_id", "event_id"]).to_csv(os.path.join(out, "hypodd_ids.csv"), index=False)
+        with open(os.path.join(out, "hypodd_station.dat"), "w", encoding="utf-8") as fh:
+            for sta in sorted(set(pk["station"])):
+                if sta in coords:
+                    lat, lon, elev_km = coords[sta]
+                    fh.write(f"{sta:<7} {lat:9.4f} {lon:10.4f} {elev_km * 1000.0:7.0f}\n")
     summary = {"picker": picker, "events_nonlinloc": int(pk["event_id"].nunique()), "picks_nonlinloc": int(len(pk)),
                "events_hypodd": len(ids), "picks_hypodd": n_picks, "sigma_p_s": round(sigma_p, 3),
-               "sigma_s_s": round(sigma_s, 3), "folder": out}
-    with open(os.path.join(out, "README.md"), "w", encoding="utf-8") as fh:
-        fh.write(f"# Exports for {picker}\n\n"
-                 f"- nlloc_obs.txt: {summary['events_nonlinloc']} events, {summary['picks_nonlinloc']} picks, NLLOC_OBS "
-                 f"format, Gaussian errors {sigma_p:.3f} s (P) and {sigma_s:.3f} s (S) from the margins.\n"
-                 f"- hypodd_phase.dat, hypodd_station.dat: {len(ids)} events that the hypocentre check found one "
-                 f"source for, from that origin and position, {n_picks} picks, without the picks the check removed; "
-                 f"weights are the picker's confidence. hypodd_ids.csv maps HypoDD ids to event ids. Station "
-                 f"elevations are in metres.\n")
+               "sigma_s_s": round(sigma_s, 3), "folder": out, "hypodd_none_because": why_none}
+    notes = [f"# Exports for {picker}", ""]
+    if nonlinloc:
+        notes.append(f"- nlloc_obs.txt: {summary['events_nonlinloc']} events, {summary['picks_nonlinloc']} picks, "
+                     f"NLLOC_OBS format, Gaussian errors {sigma_p:.3f} s (P) and {sigma_s:.3f} s (S) from the margins.")
+    if hypodd:
+        notes.append(f"- hypodd_phase.dat, hypodd_station.dat: {len(ids)} events that the hypocentre check found one "
+                     f"source for, from that origin and position, {n_picks} picks, without the picks the check removed;"
+                     f" weights are the picker's confidence. hypodd_ids.csv maps HypoDD ids to event ids. Station "
+                     f"elevations are in metres." + (f" No events: {why_none}." if why_none else ""))
+    if nonlinloc or hypodd:
+        with open(os.path.join(out, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(notes) + "\n")
     return summary
 
 
@@ -87,7 +98,7 @@ def export_pks(catalogue_dir, picker, coords, trace_ids=None, band="HH", out_dir
     folder = os.path.join(catalogue_dir, "catalogues", picker)
     pk = pd.read_csv(os.path.join(folder, f"picks_{picker}_ALL.dat"), dtype={"event_id": str})
     pk["t"] = pd.to_datetime(pk["arrival_UTC"], utc=True, format="mixed").dt.round("100us")
-    out = out_dir or os.path.join(catalogue_dir, "exports", picker, "dimas")
+    out = out_dir or os.path.join(catalogue_dir, "exports", picker, "pks")
     os.makedirs(out, exist_ok=True)
     codes = {}
     for tid in (trace_ids or []):

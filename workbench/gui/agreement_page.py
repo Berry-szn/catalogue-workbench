@@ -66,7 +66,7 @@ class AgreementPage(QWidget):
         form.addRow("Mode", self.mode)
         form.addRow("", hint("Earthquakes: each picker's own grouping is kept and the version seen on the most "
                              "stations is written, its picks only. Picks: arrivals several pickers agree on, "
-                             "grouped again, as the Mendeleev rule did for two pickers."))
+                             "grouped again."))
         form.addRow("Rate-matched at", self.target)
         form.addRow("", hint("Each picker's threshold is raised until all make the same number of picks per station "
                              "per day, and agreement is measured again. The target is a choice, not derived; the gap "

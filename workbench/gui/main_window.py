@@ -602,11 +602,20 @@ class MainWindow(QMainWindow):
         self.prepare_page.set_stage1(p, eff, ctx, self.items, may, text)
         self.pick_page.set_stage1(p, ctx, stations)
         self.stations_effective = stations
-        self.events_page.set_context(p, stations)
-        self.locate_page.set_context(p, stations)
-        self.catalogue_page.set_context(p, stations)
-        self.waveforms_page.set_context(p, stations)
-        self.agreement_page.set_context(p, stations)
+        # Each page receives the project on its own: a fault in one page never leaves the others empty.
+        failed = []
+        for page in (self.events_page, self.locate_page, self.catalogue_page, self.waveforms_page, self.agreement_page):
+            try:
+                page.set_context(p, stations)
+            except Exception as exc:
+                import logging
+                import traceback
+                logging.getLogger(__name__).error("%s could not load the project:\n%s", type(page).__name__,
+                                                  traceback.format_exc())
+                failed.append(f"{type(page).__name__}: {type(exc).__name__}: {exc}")
+        if failed:
+            QMessageBox.warning(self, "A page could not load the project",
+                                "The other pages are ready; the details are in the log folder.\n\n" + "\n".join(failed))
 
     def _summary(self, eff, ctx, n_ex_files, n_ex_sta):
         r = self.scan
@@ -969,39 +978,14 @@ class MainWindow(QMainWindow):
         return self.snr_dialog
 
     def export_locators(self):
-        """Every picker's checked catalogue, exported; the pick errors from each picker's own margins."""
-        from ..associate import settings_for
-        from ..exports import export
-        from ..hypocentre import pick_sigmas
+        """Tools > Export as: asks which catalogues, which formats and where, then exports only that."""
+        from .export_dialog import ExportDialog
         if self.project is None:
             QMessageBox.information(self, "No project", "Open a project first.")
             return None
-        cat = self.project.dir / "05_catalogue"
-        pickers = sorted(p.name for p in (cat / "catalogues").glob("*") if p.is_dir()) if (cat / "catalogues").exists() else []
-        if not pickers:
-            QMessageBox.information(self, "No catalogue", "Build the events first.")
-            return None
-        ev = self.events_page
-        s, _ = ev.resolved()
-        model = ev.current_model()[0]
-        from ..exports import export_pks
-        import pandas as _pd
-        src = ev.source.currentData()
-        try:
-            tids = _pd.read_csv(src, usecols=["trace_id"])["trace_id"].dropna().unique() if src else []
-        except (OSError, ValueError):
-            tids = []
-        done = []
-        for p in pickers:
-            sp = settings_for(s, p, dict(ev.coords), model)[0]
-            d = export(str(cat), p, dict(ev.coords), *pick_sigmas(sp.e_p, sp.e_sp))
-            d.update(export_pks(str(cat), p, dict(ev.coords), tids))
-            done.append(d)
-        QMessageBox.information(self, "Exported", "\n".join(
-            f"{d['picker']}: NonLinLoc {d['events_nonlinloc']} events; HypoDD {d['events_hypodd']} located events; "
-            f".pks pick files {d['events_pks']}"
-            for d in done) + f"\n\nIn {cat / 'exports'}")
-        return done
+        self.export_dialog = ExportDialog(self)
+        self.export_dialog.show()
+        return self.export_dialog
 
     def open_event_types(self):
         from .event_types_dialog import EventTypesDialog

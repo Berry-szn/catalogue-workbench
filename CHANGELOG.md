@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.0rc14
+
+- Fixed (reported on rc10): opening a project whose catalogue was built by an earlier version crashed the Events
+  page with KeyError 'hypo_tested_ALL', and because the pages receive the project in turn, the Locate, Catalogue,
+  Waveforms and Agreement pages were left empty (no pick runs, no velocity model). The checks summary now reads such
+  a catalogue and says to build the events again for the new checks; and each page receives the project on its own,
+  so a fault in one page never leaves the others empty (it is logged and shown once).
+- Export as: when HypoDD gets no events, the message says why (a catalogue built before the hypocentre check, or no
+  event passing it).
+- Wording for everyone: phrases tied to one group's notebooks or people (the "Mendeleev rule", "Koulakov's rule",
+  "as in the notebooks") are replaced by what the step does, in English and Russian.
+- Tools > Export as now asks before writing anything: which catalogues, which formats (NonLinLoc, HypoDD, .pks pick
+  files) and where to save; Export stays disabled until a format is chosen, and only the chosen formats are written.
+  The .pks files go to a folder named pks.
+- The Locate page's note is plainer: "Locates events with PyOcto, using the velocity model below. Local events keep
+  their depth; regional events are fixed at 10 km. Results go to 04_located."
+
 ## 1.0.0rc13
 
 - Help brought up to date: new sections on the checks on every event (P limit, Wadati line, one hypocentre, distance
