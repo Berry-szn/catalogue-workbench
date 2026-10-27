@@ -21,3 +21,7 @@ venv/
 04_located/
 05_catalogue/
 logs/
+
+# Start-page photos whose licences are not confirmed: never published (see workbench/gui/backgrounds/README.txt)
+workbench/gui/backgrounds/*.jpg
+workbench/gui/backgrounds/*.png

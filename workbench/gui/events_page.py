@@ -6,7 +6,7 @@ import os
 import numpy as np
 import pandas as pd
 from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QLineEdit, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSplitter,
+                               QLineEdit, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSpinBox, QSplitter,
                                QTableWidget,
                                QVBoxLayout, QWidget)
 from PySide6.QtCore import Qt
@@ -57,6 +57,31 @@ class EventsPage(QWidget):
         self.picker_lay.setContentsMargins(0, 0, 0, 0)
         self.picker_boxes = {}
         form.addRow("Build events for", self.picker_row)
+        crow = QHBoxLayout()
+        self.write_hq = QCheckBox("HQ catalogues")
+        self.write_cons = QCheckBox("Consensus")
+        for w in (self.write_hq, self.write_cons):
+            crow.addWidget(w)
+            w.toggled.connect(self._edited)
+        crow.addStretch(1)
+        cw = QWidget()
+        crow.setContentsMargins(0, 0, 0, 0)
+        cw.setLayout(crow)
+        form.addRow("Catalogues to write", cw)
+        self.cons_row = QWidget()
+        self.cons_lay = QHBoxLayout(self.cons_row)
+        self.cons_lay.setContentsMargins(0, 0, 0, 0)
+        self.cons_boxes = {}
+        self.cons_min = QSpinBox()
+        self.cons_min.setRange(1, 2)
+        self.cons_min.setPrefix("confirmed by at least ")
+        self.cons_min.valueChanged.connect(self._edited)
+        form.addRow("Consensus between", self.cons_row)
+        form.addRow("", self.cons_min)
+        form.addRow("", hint("A pick goes into the consensus when at least that many of the ticked pickers have a pick "
+                             "at the same station and phase within the merge tolerance; its time comes from the first "
+                             "ticked picker, in the order shown, that has it. 1 merges: every ticked picker's picks, "
+                             "each arrival once, false picks included, so compare it with each picker on its own."))
         self.dedup = dspin(0, 10, 1.0, 0.1, 1, " s")
         self.mode = QComboBox()
         self.mode.addItem("From the station geometry", "array")
@@ -319,6 +344,10 @@ class EventsPage(QWidget):
             self.picker_lay.removeWidget(b)
             b.setParent(None)
         self.picker_boxes = {}
+        for b in self.cons_boxes.values():
+            self.cons_lay.removeWidget(b)
+            b.setParent(None)
+        self.cons_boxes = {}
         path = self.source.currentData()
         if path:
             try:
@@ -330,6 +359,11 @@ class EventsPage(QWidget):
                     cb.toggled.connect(self._edited)
                     self.picker_lay.addWidget(cb)
                     self.picker_boxes[m] = cb
+                    cc = QCheckBox(m)
+                    cc.setChecked(self._in_consensus(m))
+                    cc.toggled.connect(self._edited)
+                    self.cons_lay.addWidget(cc)
+                    self.cons_boxes[m] = cc
             except Exception:
                 pass
         self._show_geometry()
@@ -358,6 +392,12 @@ class EventsPage(QWidget):
             s = type(s).from_json(s.to_json())        # switched off: never applied, whatever was chosen before
             s.station_terms_file = ""
         return resolve(s, model, name, self.coords or None, self._picked_stations())
+
+    def _in_consensus(self, m):
+        """Ticked for the consensus: the saved choice, or as before, EQTransformer and PhaseNet."""
+        if self.settings.consensus_pickers:
+            return m in self.settings.consensus_pickers
+        return (m.startswith("EQT") or m.startswith("PhaseNet")) and "-own-" not in m
 
     def apply_features(self):
         from .. import features as FT
@@ -487,6 +527,10 @@ class EventsPage(QWidget):
         self.sp_test.setChecked(s.sp_pair_test)
         self.sp_mode.setCurrentIndex(max(self.sp_mode.findData(s.sp_limit), 0))
         self._show_picker_margins()
+        self.write_hq.setChecked(s.write_hq)
+        self.write_cons.setChecked(s.write_consensus)
+        self.cons_min.setRange(1, max(2, len(s.consensus_pickers) or 2))
+        self.cons_min.setValue(s.consensus_min)
         self.terms_path.setText(getattr(s, "station_terms_file", "") or "")
         self.arr_min.setValue(s.array_min_stations)
         self.arr_conf.setValue(s.array_confidence)
@@ -564,6 +608,13 @@ class EventsPage(QWidget):
         s.wadati_k_margin = self.wad_margin.value()
         s.hypo_filter = self.hypo_mode.currentData() or "flag"
         s.hypo_confidence = self.hypo_conf.value()
+        s.write_hq, s.write_consensus = self.write_hq.isChecked(), self.write_cons.isChecked()
+        if self.cons_boxes:
+            s.consensus_pickers = [m for m, b in self.cons_boxes.items() if b.isChecked()]
+            self.cons_min.blockSignals(True)
+            self.cons_min.setRange(1, max(2, len(s.consensus_pickers)))
+            self.cons_min.blockSignals(False)
+        s.consensus_min = self.cons_min.value()
         if self.picker_boxes:
             chosen = [m for m, b in self.picker_boxes.items() if b.isChecked()]
             s.pickers = [] if len(chosen) == len(self.picker_boxes) else chosen
@@ -745,7 +796,20 @@ class EventsPage(QWidget):
     def _on_progress(self, text):
         self.progress_text.setText(str(text))
 
+    def _record_history(self):
+        """One row per picker in the picker history; a failure here never affects the build."""
+        try:
+            from .. import history
+            path = self.source.currentData()
+            cat = self.project.dir / "05_catalogue"
+            if path and (cat / "summary.csv").exists():
+                history.record(self.project.dir, str(cat), path)
+        except Exception as exc:                      # recorded in the log, not shown as an error
+            import logging
+            logging.getLogger(__name__).warning("picker history not recorded: %s", exc)
+
     def _finished(self, tiers):
+        self._record_history()
         self.progress.setRange(0, 1)
         self.progress.setValue(1)
         self.stop_btn.setEnabled(False)

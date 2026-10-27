@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0rc8
+
+- Events page, Catalogues to write: the HQ catalogues and the consensus can each be switched off.
+- Consensus between any pickers: tick two or more, and set "confirmed by at least N". A pick is kept when at least N
+  of them have a pick of the same station and phase within the merge tolerance, once, from the first ticked picker
+  that has it. N = 1 merges every ticked picker's picks (the run summary says "merged", not "confirmed"). The default
+  is the previous rule, EQTransformer and PhaseNet with N = 2, and a test shows it gives exactly the same events.
+- Settings > Picker history: every Build events adds one row per picker, kept on the computer: picks per station per
+  day, events per day and the shares that fail each check, so runs of any length compare; each run is one point.
+  Only complete pick runs (every planned hour picked, not stopped, from the run's own record) are shown unless asked;
+  networks are kept apart by their station set.
+- Settings > Background: a photo behind the start page only, with its visibility (up to 60 per cent). No other page
+  changes. The photos are kept out of the public repository until their licences are confirmed.
+- Windows app: Microsoft's C++ runtime (MSVCP140 and VCRUNTIME140) is placed in the app's own folder, so compiled
+  modules such as PyOcto load on computers without the Visual C++ redistributable.
+
 ## 1.0.0rc7
 
 - Optional feature, Event types (VT/LP) (Tools > Event types): the frequency index of every event (Buurman and West

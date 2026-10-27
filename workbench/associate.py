@@ -92,6 +92,10 @@ class AssocSettings:
     hypo_filter: str = "flag"           # flag: report the hypocentre check; remove: drop events no single source fits
     picker_margins: dict = field(default_factory=dict)   # {picker: [e_P, e_SP, source]}: margins for one picker
     station_terms_file: str = ""        # station_terms.csv from a calibration run; empty: no correction
+    write_hq: bool = True               # the HQ catalogues (each picker's and the consensus's)
+    write_consensus: bool = True        # the consensus catalogue
+    consensus_pickers: list = field(default_factory=list)   # in order of priority; empty: EQTransformer, PhaseNet
+    consensus_min: int = 2              # a pick needs a matching pick from at least this many of them; 1 merges
     hypo_confidence: float = 0.99       # the hypocentre test's confidence level, a stated choice
 
     @classmethod
@@ -588,6 +592,48 @@ def consensus(eqt_cat, pnt_cat, s):
     return events_from_catalogue(agreed, s), len(eqt_cat), len(agreed)
 
 
+def consensus_n(cats, n_min, match_s):
+    """Picks confirmed by at least n_min of the pickers in cats ({name: catalogue}, in order of priority): a pick
+    counts as confirmed by every picker with a pick of the same station and phase within match_s. Each arrival is
+    kept once, from the first picker in the order that has it. With EQTransformer then PhaseNet and n_min 2 this is
+    exactly the original consensus (EQTransformer picks that PhaseNet agrees with).
+    Returns (the kept picks, picks considered, picks kept)."""
+    names = list(cats)
+    idx = {}
+    for m in names:
+        d = defaultdict(list)
+        for r in cats[m].itertuples(index=False):
+            d[(r.station, r.phase)].append(r.epoch)
+        idx[m] = {k: np.sort(np.array(v)) for k, v in d.items()}
+
+    def near(arr, t):
+        if arr is None or not len(arr):
+            return False
+        j = np.searchsorted(arr, t)
+        return any(0 <= k < len(arr) and abs(arr[k] - t) <= match_s for k in (j - 1, j))
+
+    kept, accepted, considered = [], defaultdict(list), 0
+    for i, m in enumerate(names):
+        rows = []
+        for r in cats[m].itertuples(index=False):
+            considered += 1
+            key = (r.station, r.phase)
+            if near(np.array(accepted[key]) if accepted[key] else None, r.epoch):
+                rows.append(False)                        # already kept from an earlier picker
+                continue
+            votes = 1 + sum(near(idx[o].get(key), r.epoch) for o in names if o != m)
+            if votes >= n_min:
+                rows.append(True)
+                accepted[key].append(r.epoch)
+                accepted[key].sort()
+            else:
+                rows.append(False)
+        if len(cats[m]):
+            kept.append(cats[m][rows])
+    out = pd.concat(kept, ignore_index=True) if kept else (cats[names[0]].iloc[0:0] if names else pd.DataFrame())
+    return out, considered, len(out)
+
+
 def hq(events, s):
     return [e for e in events if e["type"] in s.hq_types and e["n_stations"] >= s.hq_min_stations
             and e["n_phases"] >= s.hq_min_phases]
@@ -677,18 +723,27 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
                                              blocks=sp.blocks))
         raw[model] = ev
         tiers.append(write_tier(ev, f"{model}_RAW", out_dir, sp))
-        tiers.append(write_tier(hq(ev, sp), f"{model}_HQ", out_dir, sp))
+        if s.write_hq:
+            tiers.append(write_tier(hq(ev, sp), f"{model}_HQ", out_dir, sp))
     eqt = next((m for m in raw if m.startswith("EQT")), None)
-    pnt = next((m for m in raw if m.startswith("PhaseNet")), None)
-    if eqt and pnt and not (stop and stop.is_set()):
-        say("Building the consensus: EQTransformer picks that PhaseNet agrees with")
-        cons, n_eqt, n_agreed = consensus(read_catalogue(os.path.join(out_dir, f"catalogue_{eqt}_RAW.csv")),
-                                          read_catalogue(os.path.join(out_dir, f"catalogue_{pnt}_RAW.csv")), s)
+    pnt = next((m for m in raw if m.startswith("PhaseNet") and "-own-" not in m), None)
+    names = [m for m in (s.consensus_pickers or [eqt, pnt]) if m in raw]
+    if s.write_consensus and len(names) >= 2 and 1 <= s.consensus_min <= len(names) and not (stop and stop.is_set()):
+        say(f"Building the consensus: picks confirmed by at least {s.consensus_min} of {', '.join(names)}"
+            if s.consensus_min > 1 else f"Merging the picks of {', '.join(names)}")
+        agreed, n_all, n_agreed = consensus_n(
+            {m: read_catalogue(os.path.join(out_dir, f"catalogue_{m}_RAW.csv")) for m in names}, s.consensus_min, s.match_s)
+        cons = events_from_catalogue(agreed, s)
         for t in s.class_names:
             tiers.append(write_tier([e for e in cons if e["type"] == t], f"CONSENSUS_{t.upper()}", out_dir, s))
         tiers.append(write_tier([e for e in cons if e["type"] != "unclassified"], "CONSENSUS_ALL", out_dir, s))
-        tiers.append(write_tier(hq(cons, s), "CONSENSUS_HQ", out_dir, s))
-        tiers[-1]["agreement"] = f"{n_agreed:,} of {n_eqt:,} EQTransformer picks agreed by PhaseNet within {s.match_s:g} s"
+        if s.write_hq:
+            tiers.append(write_tier(hq(cons, s), "CONSENSUS_HQ", out_dir, s))
+        tiers[-1]["agreement"] = (
+            (f"{n_agreed:,} of {n_all:,} picks confirmed by at least {s.consensus_min} of {', '.join(names)} within "
+             f"{s.match_s:g} s; times from the first of them with the pick") if s.consensus_min > 1 else
+            (f"merged: the picks of {', '.join(names)}, each arrival kept once ({n_agreed:,} of {n_all:,} picks), from "
+             f"the first of them with the pick; not confirmed by more than one picker"))
     pd.DataFrame([{k: v for k, v in t.items() if k != "types"} | {f"n_{k}": v for k, v in t["types"].items()}
                   for t in tiers]).to_csv(os.path.join(out_dir, "tiers_summary.csv"), index=False)
     if catalogue_dir:

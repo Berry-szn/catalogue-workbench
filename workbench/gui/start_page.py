@@ -51,6 +51,32 @@ def forget_project(out_dir):
 
 
 class StartPage(QWidget):
+    _bg_cache = {}
+
+    def apply_appearance(self):
+        from .. import features as FT
+        self._appearance = FT.load_appearance()
+        self.update()
+
+    def paintEvent(self, event):
+        """The chosen photo under everything, at the chosen visibility; the page itself is unchanged on top."""
+        from PySide6.QtCore import Qt as _Qt
+        from PySide6.QtGui import QPainter, QPixmap
+        from .. import features as FT
+        a = getattr(self, "_appearance", None) or FT.load_appearance()
+        self._appearance = a
+        path = FT.background_file(a["background"])
+        if path is not None and a["visibility"] > 0:
+            pix = self._bg_cache.get(str(path)) or self._bg_cache.setdefault(str(path), QPixmap(str(path)))
+            if not pix.isNull():
+                scaled = pix.scaled(self.size(), _Qt.KeepAspectRatioByExpanding, _Qt.SmoothTransformation)
+                p = QPainter(self)
+                p.setOpacity(a["visibility"] / 100.0)
+                p.drawPixmap(0, 0, scaled, (scaled.width() - self.width()) // 2, (scaled.height() - self.height()) // 2,
+                             self.width(), self.height())
+                p.end()
+        super().paintEvent(event)
+
     def __init__(self, window):
         super().__init__()
         self.main = window

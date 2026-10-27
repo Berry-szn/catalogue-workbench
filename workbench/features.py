@@ -50,3 +50,38 @@ def save(state):
 
 def enabled(key):
     return load().get(key, False)
+
+
+# ---------------------------------------------------------------- the start page's background (appearance only)
+
+BACKGROUNDS = {"night": ("Volcano at night", "volcano_night.jpg"), "day": ("Volcano by day", "volcano_day.jpg"),
+               "none": ("None", None)}
+MAX_VISIBILITY = 60                    # per cent: above this, text over the dark photo is hard to read
+
+
+def background_file(key):
+    name = BACKGROUNDS.get(key, ("", None))[1]
+    if not name:
+        return None
+    p = Path(__file__).resolve().parent / "gui" / "backgrounds" / name
+    return p if p.exists() else None
+
+
+def load_appearance():
+    try:
+        data = json.loads((home() / "appearance.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    key = data.get("background", "night")
+    if key not in BACKGROUNDS or (key != "none" and background_file(key) is None):
+        key = "night" if background_file("night") else "none"
+    vis = int(min(max(int(data.get("visibility", 25)), 0), MAX_VISIBILITY))
+    return {"background": key, "visibility": vis}
+
+
+def save_appearance(a):
+    home().mkdir(parents=True, exist_ok=True)
+    clean = {"background": a.get("background", "none"),
+             "visibility": int(min(max(int(a.get("visibility", 25)), 0), MAX_VISIBILITY))}
+    (home() / "appearance.json").write_text(json.dumps(clean, indent=1), encoding="utf-8")
+    return clean

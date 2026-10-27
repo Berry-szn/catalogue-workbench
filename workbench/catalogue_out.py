@@ -180,9 +180,12 @@ def write_picker(root, picker, events, picks_in, unused, dist, g, h, km_per_s, b
     from .safeio import to_csv
     to_csv(pd.DataFrame(rows, columns=EVENT_COLUMNS), os.path.join(folder, f"events_{picker}.csv"), index=False,
            lineterminator="\r\n")
-    hq_ids = {r["event_id"] for r in rows if is_hq(r, h)}
-    hq_events = [e for e in events if e["event_id"] in hq_ids]
-    hq_counts = write_set(os.path.join(folder, "HQ"), f"picks_{picker}_HQ", hq_events, blocks)
+    if getattr((g or {}).get("settings"), "write_hq", True):
+        hq_ids = {r["event_id"] for r in rows if is_hq(r, h)}
+        hq_events = [e for e in events if e["event_id"] in hq_ids]
+        hq_counts = write_set(os.path.join(folder, "HQ"), f"picks_{picker}_HQ", hq_events, blocks)
+    else:
+        hq_counts = {"ALL": None}                      # switched off: no HQ folder
     un = picks_in[picks_in["_row"].isin(list(unused))].copy()
     un["reason"] = un["_row"].map(unused)
     un[["station", "phase", "time_UTC", "confidence", "reason"]].to_csv(

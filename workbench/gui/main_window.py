@@ -122,6 +122,8 @@ class MainWindow(QMainWindow):
         m.addAction(QAction("Quit", self, shortcut=QKeySequence.Quit, triggered=self.close))
         sm = bar.addMenu("&Settings")
         sm.addAction(QAction("Optional features...", self, triggered=self.edit_features))
+        sm.addAction(QAction("Picker history...", self, triggered=self.open_history))
+        sm.addAction(QAction("Background...", self, triggered=self.edit_background))
         self.tools_menu = bar.addMenu("&Tools")
         self.apply_features()
         h = bar.addMenu("&Help")
@@ -910,6 +912,18 @@ class MainWindow(QMainWindow):
             self.events_page.apply_features()
         if hasattr(self, "pick_page"):
             self.pick_page.apply_features()
+
+    def edit_background(self):
+        from .background_dialog import BackgroundDialog
+        self.background_dialog = BackgroundDialog(self)
+        self.background_dialog.show()
+        return self.background_dialog
+
+    def open_history(self):
+        from .history_dialog import HistoryDialog
+        self.history_dialog = HistoryDialog(self)
+        self.history_dialog.show()
+        return self.history_dialog
 
     def edit_features(self):
         from .. import features as FT

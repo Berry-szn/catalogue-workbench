@@ -32,6 +32,18 @@ datas += collect_data_files("pyrocko", excludes=["**/tests/**", "**/gui/**"])
 binaries += collect_dynamic_libs("pyocto") + collect_dynamic_libs("pyrocko")
 hidden += ["pyocto", "pyocto._core", "pyocto.associator", "pyrocko.modelling.eikonal", "pyrocko.eikonal_ext"]
 
+# Microsoft's C++ runtime in the app's own folder: compiled modules such as PyOcto's need MSVCP140.dll, and a computer
+# without the Visual C++ redistributable would not find it otherwise (PySide6 keeps its copies in its own folders).
+import os as _os
+import PySide6 as _pyside, shiboken6 as _shiboken
+_seen = set()
+for _d in (_os.path.dirname(_shiboken.__file__), _os.path.dirname(_pyside.__file__)):
+    for _name in ("MSVCP140.dll", "MSVCP140_1.dll", "MSVCP140_2.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll"):
+        _p = _os.path.join(_d, _name)
+        if _os.path.exists(_p) and _name.lower() not in _seen:
+            binaries.append((_p, "."))
+            _seen.add(_name.lower())
+
 for pkg in ("obspy", "seisbench", "torch", "numpy", "scipy", "pandas", "matplotlib",
             "PySide6", "requests", "tqdm", "h5py", "psutil", "pyocto", "pyrocko"):
     try:
@@ -40,6 +52,10 @@ for pkg in ("obspy", "seisbench", "torch", "numpy", "scipy", "pandas", "matplotl
         pass
 
 datas += [(os.path.join(ROOT, "workbench", "gui", "icon.png"), os.path.join("workbench", "gui"))]
+# Start-page photos, when present (they are kept out of the public repository until their licences are confirmed).
+import glob as _glob
+datas += [(f, os.path.join("workbench", "gui", "backgrounds"))
+          for f in _glob.glob(os.path.join(ROOT, "workbench", "gui", "backgrounds", "*.jpg"))]
 
 hidden += ["workbench.gui.app", "workbench.selftest", "matplotlib.backends.backend_qtagg",
            "openpyxl", "psutil"]
