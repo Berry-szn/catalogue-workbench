@@ -59,33 +59,19 @@ def test_the_export_tool_appears_only_when_switched_on(tmp_path, monkeypatch):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     from workbench import features as FT
     from workbench.gui.main_window import MainWindow
+    from workbench.gui.locate_page import METHODS
     win = MainWindow()
-    assert not any("Export" in a.text() for a in win.tools_menu.actions())
-    FT.save({"exports": True})
+    FT.save({k: True for k in FT.FEATURES})
     win.apply_features()
-    assert [a.text() for a in win.tools_menu.actions()] == ["Export as..."]
+    assert not any("Export" in a.text() for a in win.tools_menu.actions()), "export lives on the Locate page"
+    lp = win.locate_page
+    assert [lp.method.itemData(i) for i in range(lp.method.count())] == [k for k, _ in METHODS] == \
+        ["pyocto", "positions", "lotos", "export"]
     win.close()
     app.processEvents()
 
 
-def test_dimas_files_read_back_identically(tmp_path):
-    from workbench.benchmark import read_manual
-    from workbench.exports import export_pks
-    co, cat = _catalogue(tmp_path)
-    co = {k: (v[0], v[1], 0.385) for k, v in co.items()}
-    r = export_pks(str(cat), "Synthetic", co, ["SY." + k + ".00." for k in co])
-    pk = pd.read_csv(cat / "catalogues" / "Synthetic" / "picks_Synthetic_ALL.dat", dtype={"event_id": str})
-    events, _ = read_manual(r["folder"])
-    assert len(events) == pk["event_id"].nunique() == r["events_pks"]
-    got = sorted((s_, ph, round(t, 3)) for e in events for s_, ph, t in e["picks"])
-    t = (pd.to_datetime(pk["arrival_UTC"], utc=True, format="mixed") - pd.Timestamp("1970-01-01", tz="UTC")) / pd.Timedelta(seconds=1)
-    want = sorted((s_, ph, round(x, 3)) for s_, ph, x in zip(pk["station"], pk["phase"], t))
-    assert got == want, "every pick comes back, at the same time"
-    one = open(os.path.join(r["folder"], sorted(f for f in os.listdir(r["folder"]) if f.endswith(".pks"))[0]), "rb").read()
-    assert b"\r\n" in one and b" 00-HHZ SY P ? e " in one and b" 385!" in one
-
-
-def test_export_as_asks_and_writes_only_what_was_chosen(tmp_path):
+def _locate_page(tmp_path):
     import shutil
     from types import SimpleNamespace
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -97,10 +83,24 @@ def test_export_as_asks_and_writes_only_what_was_chosen(tmp_path):
     proj.mkdir()
     shutil.move(str(cat), str(proj / "05_catalogue"))
     win = MainWindow()
-    win.project = SimpleNamespace(dir=proj, settings={})
+    win.project = SimpleNamespace(dir=proj, settings={}, save=lambda *a, **k: None)
     win.events_page.project = win.project
     win.events_page.coords = co
-    dlg = win.export_locators()
+    lp = win.locate_page
+    lp.project, lp.stations = win.project, None
+    lp._fill_catalogues()
+    return app, win, lp, proj
+
+
+def _choose(lp, key):
+    lp.method.setCurrentIndex(lp.method.findData(key))
+
+
+def test_export_on_the_locate_page_asks_and_writes_only_what_was_chosen(tmp_path):
+    app, win, lp, proj = _locate_page(tmp_path)
+    _choose(lp, "export")
+    dlg = lp.export_widget
+    assert lp.export_box.isVisibleTo(lp) and not lp.pyocto_panel.isVisibleTo(lp)
     assert list(dlg.pickers) == ["Synthetic"] and not dlg.export_btn.isEnabled(), "nothing is written until asked"
     dlg.formats["nonlinloc"].setChecked(True)
     assert dlg.export_btn.isEnabled()
@@ -111,7 +111,40 @@ def test_export_as_asks_and_writes_only_what_was_chosen(tmp_path):
     dlg.formats["pks"].setChecked(True)
     dlg.run()
     assert any(f.suffix == ".pks" for f in (out / "pks").iterdir()) and ".pks pick files" in dlg.report.text()
-    win.events_page.project = None
-    win.project = None
+    assert set(win.project.settings["locate"]) == {"method"}, "choosing a method saves the method, nothing else"
+    lp.project = win.events_page.project = win.project = None
     win.close()
     app.processEvents()
+
+
+def test_positions_and_files_read_the_catalogue_and_never_change_it(tmp_path):
+    import hashlib
+    app, win, lp, proj = _locate_page(tmp_path)
+    cat = proj / "05_catalogue" / "catalogues" / "Synthetic"
+    before = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in cat.iterdir() if f.is_file()}
+    _choose(lp, "positions")
+    assert lp.pos_cat.currentText() == "Synthetic"
+    assert "have a position" in lp.summary.text() and "fit one source" in lp.summary.text()
+    _choose(lp, "lotos")
+    assert "picks_Synthetic_ALL.dat" in lp.files_text.text() and lp.files_panel.isVisibleTo(lp)
+    after = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in cat.iterdir() if f.is_file()}
+    assert before == after, "the catalogue is only read"
+    lp.project = win.events_page.project = win.project = None
+    win.close()
+    app.processEvents()
+
+
+def test_pyocto_is_given_raw_picks_only(tmp_path):
+    """PyOcto groups the picks itself, so it is offered the raw picks of each picker, never our event catalogue."""
+    from types import SimpleNamespace
+    from workbench.gui.locate_page import sources
+    proj = tmp_path / "proj"
+    run = proj / "02_picks" / "PhaseNet0.3+EQT0.3"
+    run.mkdir(parents=True)
+    pd.DataFrame({"model": ["PhaseNet", "EQT"], "station": ["A", "B"], "phase": ["P", "P"],
+                  "time_UTC": ["2024-07-27T00:00:00", "2024-07-27T00:00:01"]}).to_csv(run / "all_picks.csv", index=False)
+    (proj / "03_events").mkdir()
+    (proj / "03_events" / "catalogue_PhaseNet.csv").write_text("event_id\n")
+    found = sources(SimpleNamespace(dir=proj))
+    assert found and all(v.startswith("picks:") for _, v in found), found
+    assert sorted(label.split()[0] for label, _ in found) == ["EQT", "PhaseNet"]

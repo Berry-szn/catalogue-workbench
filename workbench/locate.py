@@ -73,6 +73,7 @@ def preset_table(name):
 class LocateSettings:
     source: str = ""
     source_by_user: bool = False      # False: start from the picker the Pick page judged most credible
+    method: str = "pyocto"            # pyocto, positions, lotos or export (Locate page)
     p_min: float = 0.5
     model_name: str = DEFAULT_PRESET
     model: dict = field(default_factory=lambda: preset_table(DEFAULT_PRESET))

@@ -919,8 +919,6 @@ class MainWindow(QMainWindow):
             self.tools_menu.addAction(QAction("Event types (VT/LP)...", self, triggered=self.open_event_types))
         if on.get("run_report"):
             self.tools_menu.addAction(QAction("Run report...", self, triggered=self.make_report))
-        if on.get("exports"):
-            self.tools_menu.addAction(QAction("Export as...", self, triggered=self.export_locators))
         self.tools_menu.menuAction().setVisible(bool(self.tools_menu.actions()))
         if hasattr(self, "events_page"):
             self.events_page.apply_features()
@@ -976,16 +974,6 @@ class MainWindow(QMainWindow):
         self.snr_dialog = SNRDialog(self)
         self.snr_dialog.show()
         return self.snr_dialog
-
-    def export_locators(self):
-        """Tools > Export as: asks which catalogues, which formats and where, then exports only that."""
-        from .export_dialog import ExportDialog
-        if self.project is None:
-            QMessageBox.information(self, "No project", "Open a project first.")
-            return None
-        self.export_dialog = ExportDialog(self)
-        self.export_dialog.show()
-        return self.export_dialog
 
     def open_event_types(self):
         from .event_types_dialog import EventTypesDialog

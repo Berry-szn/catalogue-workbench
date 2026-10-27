@@ -1,10 +1,11 @@
-"""Tools > Export as: which catalogue, which formats, and where. Nothing is written until Export is pressed."""
+"""Export on the Locate page: which catalogues, which formats, and where. Nothing is written until Export is
+pressed."""
 
 import os
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
 from .common import hint
@@ -14,15 +15,14 @@ FORMATS = (("nonlinloc", "NonLinLoc (NLLOC_OBS): every event"),
            ("pks", ".pks pick files: one per event"))
 
 
-class ExportDialog(QDialog):
+class ExportPanel(QWidget):
     def __init__(self, window):
-        super().__init__(window)
+        super().__init__()
         self.main = window
-        self.setWindowTitle("Export as")
-        self.resize(640, 420)
         cat = window.project.dir / "05_catalogue"
         self.cat = cat
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(hint("Choose the catalogues and the formats, then press Export. Each folder gets a README with "
                            "the pick errors used, so an export can be repeated exactly."))
         form = QFormLayout()

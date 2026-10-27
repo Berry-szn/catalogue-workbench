@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0rc15
+
+- The Locate page starts with a Method choice: PyOcto (groups the picks and locates them here, unchanged; its events
+  appear on the Waveforms and Catalogue pages), Positions from Build events (the position each event got from the
+  hypocentre check, drawn with nothing run), READ_autopick or LOTOS (the catalogue files those programs read, with
+  their folder), and NonLinLoc, HypoDD or .pks (the export, which moves here from Tools > Export as; the optional
+  Exports switch is gone). The event catalogue is only read, never changed; a test checks it byte for byte.
+- Choosing a method saves only the method: it never touches the velocity model the Events page shares.
+- PyOcto is given only the raw picks of the chosen picker, since it groups the picks itself; the event catalogues
+  are no longer offered to it (our events are located by the other methods).
+
 ## 1.0.0rc14
 
 - Fixed (reported on rc10): opening a project whose catalogue was built by an earlier version crashed the Events

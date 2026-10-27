@@ -158,6 +158,10 @@ through the list. Unpicked stations (untick <i>Only stations with picks</i>) sho
 comparison with another catalogue, and export to CSV and QuakeML. Filters here change what you see, never the
 catalogue.</p>"""),
     ("locate", "Page 8, Locate (optional)", """
+<p><b>Method</b> chooses how: <b>PyOcto</b> groups the picks and locates them here; <b>Positions from Build
+events</b> shows the position each event got from the hypocentre check, with nothing run; <b>READ_autopick or
+LOTOS</b> lists the catalogue files those programs read; <b>NonLinLoc, HypoDD or .pks</b> exports their files. The
+event catalogue is only read, never changed.</p>
 <p>PyOcto associates and locates with the chosen model. <b>Choose the scale</b> tries the model scaled by 0.92 to
 1.08 and applies the best only with at least 10 events and not at the edge of the range. Local events keep their
 solved depth; regional ones are fixed at 10 km. You can instead export the catalogue to READ_autopick and locate
@@ -165,7 +169,7 @@ there.</p>"""),
     ("optional", "Optional features", """
 <p>Extras most work does not need stay hidden until ticked in <b>Settings &gt; Optional features</b>; the choice is
 kept on this computer. They appear in a Tools menu or on the page they belong to: <b>Directions</b> (a rose diagram
-of back azimuths), <b>Apply station terms</b>, <b>Export as</b> NonLinLoc, HypoDD or .pks pick files, <b>Own picker
+of back azimuths), <b>Apply station terms</b>, <b>Own picker
 weights</b>, <b>Signal-to-noise per pick</b>, <b>Event types (VT/LP)</b> and a <b>Run report</b> in one HTML file.
 A feature that is switched off is never applied, whatever was chosen before.</p>"""),
     ("settings", "Settings", """

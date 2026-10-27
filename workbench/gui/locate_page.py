@@ -27,11 +27,7 @@ def sources(project):
             models = []
         for m in models:
             out.append((f"{m} picks ({label})", f"picks:{path}|{m}"))
-    for f in sorted(glob.glob(str(project.dir / "03_events" / "catalogue_*.csv"))):
-        if f.endswith("_blocks.csv"):
-            continue
-        name = os.path.basename(f)[len("catalogue_"):-4]
-        out.append((f"Events catalogue {name}", f"catalogue:{f}"))
+    # Raw picks only: PyOcto groups the picks itself. Our events are located by the other methods on this page.
     return out
 
 
@@ -67,6 +63,20 @@ def best_picker(project):
     return f"picks:{path}|{m}", why
 
 
+METHODS = (("pyocto", "PyOcto: group the picks and locate them here"),
+           ("positions", "Positions from Build events (no new run)"),
+           ("lotos", "READ_autopick or LOTOS: the catalogue files"),
+           ("export", "NonLinLoc, HypoDD or .pks: export the files"))
+NOTES = (("pyocto", "Locates events with PyOcto, using the velocity model below. PyOcto groups the picks into events "
+                    "itself, independently of the Events page. Local events keep their depth; regional events are "
+                    "fixed at 10 km. Results go to 04_located and appear on the Waveforms and Catalogue pages."),
+         ("positions", "Every event got a position from the hypocentre check when the events were built. Nothing is "
+                       "run and nothing is written."),
+         ("lotos", "The catalogue for READ_autopick and LOTOS is written when you build the events. Open those "
+                   "programs and point them to these files."),
+         ("export", "Writes the input files of NonLinLoc and HypoDD, or one .pks pick file per event."))
+
+
 class LocatePage(QWidget):
     def __init__(self, window):
         super().__init__()
@@ -80,13 +90,47 @@ class LocatePage(QWidget):
     def _build(self):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 8)
-        lay.addWidget(hint("Locates events with PyOcto, using the velocity model below. Local events keep their "
-                           "depth; regional events are fixed at 10 km. Results go to 04_located."))
+        lay.addWidget(hint("Choose how to locate. Nothing here changes the event catalogue: it is only read."))
         split = QSplitter(Qt.Horizontal)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         left = QWidget()
-        ll = QVBoxLayout(left)
+        outer = QVBoxLayout(left)
+        mbox = QGroupBox("Method")
+        ml = QVBoxLayout(mbox)
+        self.method = QComboBox()
+        for key, label in METHODS:
+            self.method.addItem(label, key)
+        self.method.currentIndexChanged.connect(self._method_chosen)
+        self.method_note = hint("")
+        ml.addWidget(self.method)
+        ml.addWidget(self.method_note)
+        outer.addWidget(mbox)
+        self.pyocto_panel = QWidget()
+        ll = QVBoxLayout(self.pyocto_panel)
+        ll.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self.pyocto_panel)
+        self.positions_panel = QGroupBox("Catalogue")
+        pf = QFormLayout(self.positions_panel)
+        self.pos_cat = QComboBox()
+        self.pos_cat.currentIndexChanged.connect(lambda *_: self.show_results())
+        pf.addRow("Events of", self.pos_cat)
+        outer.addWidget(self.positions_panel)
+        self.files_panel = QGroupBox("Files for READ_autopick and LOTOS")
+        fl = QVBoxLayout(self.files_panel)
+        self.files_text = QLabel("")
+        self.files_text.setWordWrap(True)
+        self.files_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        fb = QPushButton("Show the folder")
+        fb.clicked.connect(self._show_catalogue_folder)
+        fl.addWidget(self.files_text)
+        fl.addWidget(fb, 0, Qt.AlignLeft)
+        outer.addWidget(self.files_panel)
+        self.export_box = QGroupBox("Export")
+        self.export_lay = QVBoxLayout(self.export_box)
+        self.export_widget = None
+        outer.addWidget(self.export_box)
+        outer.addStretch(1)
         box = QGroupBox("What to locate")
         form = QFormLayout(box)
         self.source = QComboBox()
@@ -181,7 +225,6 @@ class LocatePage(QWidget):
         self.progress_text.setWordWrap(True)
         ll.addWidget(self.progress)
         ll.addWidget(self.progress_text)
-        ll.addStretch(1)
         scroll.setWidget(left)
         split.addWidget(scroll)
 
@@ -249,6 +292,9 @@ class LocatePage(QWidget):
                 self.source.setCurrentIndex(j)
                 s.source = src
             self.source_note.setText(why)
+        i = self.method.findData(s.method)
+        self.method.setCurrentIndex(max(i, 0))
+        self._fill_catalogues()
         self.p_min.setValue(s.p_min)
         self.preset.setCurrentText(s.model_name if s.model_name in VELOCITY_PRESETS else "Custom")
         self._fill_model(s.model)
@@ -450,8 +496,111 @@ class LocatePage(QWidget):
 
     # -------------------------------------------------------------- results
 
+    def _method_chosen(self, *_):
+        key = self.method.currentData()
+        self.method_note.setText(dict(NOTES).get(key, ""))
+        self.pyocto_panel.setVisible(key == "pyocto")
+        self.positions_panel.setVisible(key == "positions")
+        self.files_panel.setVisible(key == "lotos")
+        self.export_box.setVisible(key == "export")
+        if key == "export" and self.project is not None:
+            if self.export_widget is not None:
+                self.export_widget.setParent(None)
+            from .export_dialog import ExportPanel
+            self.export_widget = ExportPanel(self.main)
+            self.export_lay.addWidget(self.export_widget)
+        if not self._filling:
+            # Only the method is saved: choosing it never touches the velocity model the Events page shares.
+            self.settings.method = key
+            if self.project is not None:
+                self.project.settings["locate"] = {**(self.project.settings.get("locate") or {}), "method": key}
+                self.project.save()
+            self.show_results()
+
+    def _catalogue_dir(self):
+        return self.project.dir / "05_catalogue" / "catalogues"
+
+    def _fill_catalogues(self):
+        """The catalogues written by Build events, for the positions and the file list."""
+        keep = self.pos_cat.currentText()
+        self.pos_cat.blockSignals(True)
+        self.pos_cat.clear()
+        d = self._catalogue_dir() if self.project is not None else None
+        names = sorted(x.name for x in d.glob("*") if x.is_dir()) if d is not None and d.exists() else []
+        self.pos_cat.addItems(names)
+        if keep in names:
+            self.pos_cat.setCurrentText(keep)
+        self.pos_cat.blockSignals(False)
+        lines = []
+        for n in names:
+            files = sorted(f.name for f in (d / n).glob("*.dat"))
+            try:
+                count = len(pd.read_csv(d / n / f"events_{n}.csv", usecols=["event_id"]))
+            except (OSError, ValueError):
+                count = 0
+            lines.append(f"<b>{n}</b>: {count:,} events; " + ", ".join(files))
+        self.files_text.setText(("Written by Build events, one folder per catalogue, in " + str(d) + ":<br>" +
+                                 "<br>".join(lines)) if lines else "No catalogue yet: build the events first.")
+
+    def _show_catalogue_folder(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        if self.project is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._catalogue_dir())))
+
+    def show_positions(self):
+        """The positions the hypocentre check gave each event when the events were built: read, never written."""
+        name = self.pos_cat.currentText()
+        if not name:
+            self.summary.setText("No catalogue yet.")
+            self.map.blank("Build the events first.")
+            return
+        ev = pd.read_csv(self._catalogue_dir() / name / f"events_{name}.csv", dtype={"event_id": str})
+        if "hypo_lat" not in ev:
+            self.summary.setText(f"{name}: no positions.")
+            self.map.blank("This catalogue was built with an earlier version: build the events again for positions.")
+            return
+        has = ev[ev["hypo_lat"].notna()]
+        fits = has["hypo_check"].fillna("").str.startswith("consistent") if "hypo_check" in has else has["hypo_lat"].notna()
+        self.summary.setText(f"{name}: {len(has):,} of {len(ev):,} events have a position; {int(fits.sum()):,} fit "
+                             f"one source.")
+        fig = self.map.figure
+        fig.clear()
+        ax, ax2 = fig.subplots(1, 2, gridspec_kw={"width_ratios": [1.3, 1]})
+        for sub, colour, label in ((has[~fits], "#B8C0C8", f"fit no single source ({int((~fits).sum()):,})"),
+                                   (has[fits], TYPE_COLOURS["local"], f"fit one source ({int(fits.sum()):,})")):
+            if len(sub):
+                ax.scatter(sub["hypo_lon"], sub["hypo_lat"], s=16, c=colour, edgecolors="none", label=label)
+                ax2.scatter(sub["hypo_lon"], sub["hypo_depth_km"], s=16, c=colour, edgecolors="none")
+        if self.stations is not None:
+            ok = self.stations[np.isfinite(self.stations["lat"])]
+            ax.scatter(ok["lon"], ok["lat"], marker="^", s=40, c="#1D2730", label="stations")
+        ax.set_xlabel("Longitude", fontsize=8)
+        ax.set_ylabel("Latitude", fontsize=8)
+        ax.legend(fontsize=7, loc="best")
+        lat_m = float(np.nanmedian(has["hypo_lat"])) if len(has) else 0
+        ax.set_aspect(1 / max(np.cos(np.radians(lat_m)), 0.05), adjustable="datalim")
+        ax2.invert_yaxis()
+        ax2.set_xlabel("Longitude", fontsize=8)
+        ax2.set_ylabel("Depth (km)", fontsize=8)
+        for a in (ax, ax2):
+            style_axes(a)
+        fig.tight_layout()
+        self.map.canvas.draw_idle()
+        self.map.note.setText("Grid-search positions from the hypocentre check, in the Events page's velocity model: "
+                              "good for maps and for spotting outliers, not final locations.")
+        self.map.note.setStyleSheet(MUTED)
+
     def show_results(self):
         if self.project is None:
+            return
+        key = self.method.currentData()
+        if key == "positions":
+            return self.show_positions()
+        if key in ("lotos", "export"):
+            self.summary.setText("These programs run outside the app." if key == "lotos" else
+                                 "Choose what to export, then press Export.")
+            self.map.blank("Nothing to draw for this method.")
             return
         files = sorted(glob.glob(str(self.project.dir / "04_located" / "events_PYOCTO_*_located.csv")),
                        key=os.path.getmtime, reverse=True)
