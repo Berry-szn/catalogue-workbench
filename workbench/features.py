@@ -17,6 +17,9 @@ FEATURES = {
     "exports": ("Exports for NonLinLoc and HypoDD",
                 "A picker's catalogue in NonLinLoc's NLLOC_OBS format (pick errors from the margins), and HypoDD's "
                 "phase.dat and station.dat for events the hypocentre check located. Adds Tools > Export."),
+    "own_weights": ("Own picker weights",
+                    "Pick with your own PhaseNet or EQTransformer weights, saved with SeisBench's model.save(), "
+                    "alongside the published ones. Adds a box to the Pick page."),
 }
 
 

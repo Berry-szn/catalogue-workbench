@@ -59,7 +59,23 @@ def thresholds(m):
     return float(m.get("p", p0)), float(m.get("s", s0))
 
 
+OWN = "file:"                          # weights given as "file:" + the base path of a SeisBench model.save()
+
+
+def own_base(path):
+    """The base path SeisBench loads from, given the .json or .pt it saved (or the base itself)."""
+    p = str(path)
+    for suffix in (".json", ".pt"):
+        if p.endswith(suffix):
+            return p[: -len(suffix)]
+    return p
+
+
 def model_label(model, weights):
+    if str(weights).startswith(OWN):
+        import re
+        from pathlib import Path
+        return SHORT.get(model, model) + "-own-" + re.sub(r"[^A-Za-z0-9_.-]", "_", Path(weights[len(OWN):]).name)
     if model in MULTISTATION:
         return model
     if weights == "volpick":
@@ -75,6 +91,7 @@ def default_models():
 @dataclass
 class PickSettings:
     models: list = field(default_factory=default_models)
+    own_models: list = field(default_factory=list)     # your own SeisBench models: dicts like models
     device: str = "auto"
     prepared: str = "day"
     date_from: str = ""
@@ -215,6 +232,18 @@ def load_model(model, weights, device="auto"):
     import seisbench.models as sbm
     import torch
     cls = getattr(sbm, model)
+    if str(weights).startswith(OWN):
+        base = weights[len(OWN):]
+        try:
+            m = cls.load(base)
+        except Exception as exc:
+            raise RuntimeError(f"Could not load your own {model} weights from {base}(.json and .pt). Check that both "
+                               f"files are there and were saved with SeisBench's model.save(). "
+                               f"({type(exc).__name__}: {exc})")
+        if device == "cuda" or (device == "auto" and torch.cuda.is_available()):
+            m.cuda()
+        m.eval()
+        return m
     try:
         m = cls.from_pretrained(weights)
     except Exception as exc:

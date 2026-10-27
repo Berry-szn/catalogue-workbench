@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0rc5
+
+- Optional feature, Own picker weights: the Pick page gains a box to add a PhaseNet or EQTransformer saved with
+  SeisBench's model.save() (its .json and .pt), with its own thresholds. It picks alongside the published pickers
+  and is named after its file (for example PhaseNet-own-kamchatka_v1), in the picks and the run folder name. When
+  the feature is switched off, own models are taken out of the run, also in a project saved with one. Tested by
+  saving the published PhaseNet weights as an own model: it picks exactly the same arrivals.
+
 ## 1.0.0rc4
 
 - Optional feature, Apply station terms: the Events page gains a Station terms box for a station_terms.csv from a

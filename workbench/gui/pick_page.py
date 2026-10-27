@@ -1,8 +1,10 @@
 """Stage 3, Pick."""
 
 import pandas as pd
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFormLayout, QGridLayout, QGroupBox,
-                               QHBoxLayout,
+import os
+
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+                               QGridLayout, QGroupBox, QHBoxLayout, QListWidget, QMessageBox,
                                QLabel, QProgressBar, QPushButton, QTableWidget, QTabWidget,
                                QVBoxLayout, QWidget)
 
@@ -72,6 +74,33 @@ class PickPage(QWidget):
         reset = QPushButton("Reset thresholds to the authors' values")
         reset.clicked.connect(self._reset_thresholds)
         form.addRow("", reset)
+        self.own_box = QGroupBox("Your own weights (optional feature)")
+        ol = QFormLayout(self.own_box)
+        orow = QHBoxLayout()
+        self.own_type = QComboBox()
+        self.own_type.addItems(["PhaseNet", "EQTransformer"])
+        self.own_p, self.own_s = QDoubleSpinBox(), QDoubleSpinBox()
+        for sp, lab in ((self.own_p, "P "), (self.own_s, "S ")):
+            sp.setRange(0.01, 0.99)
+            sp.setSingleStep(0.01)
+            sp.setValue(0.30)
+            sp.setPrefix(lab)
+        add_own = QPushButton("Add a saved model...")
+        add_own.clicked.connect(self._add_own)
+        for w in (self.own_type, self.own_p, self.own_s, add_own):
+            orow.addWidget(w)
+        ol.addRow(orow)
+        self.own_list = QListWidget()
+        self.own_list.setMaximumHeight(70)
+        ol.addRow(self.own_list)
+        rm_own = QPushButton("Remove the selected model")
+        rm_own.clicked.connect(self._remove_own)
+        ol.addRow(rm_own)
+        ol.addRow(hint("A PhaseNet or EQTransformer saved with SeisBench's model.save() (its .json and .pt). It picks "
+                       "alongside the pickers above and is named after its file, for example PhaseNet-own-kamchatka_v1."))
+        form.addRow(self.own_box)
+        from .. import features as _FT
+        self.own_box.setVisible(_FT.enabled("own_weights"))
         form.addRow("", hint("Each picker has its own threshold; the starting values are its authors': VolPick "
                              "PhaseNet 0.39 and VolPick EQTransformer 0.22 from their weights, PhaseNO 0.3, EdgePhase "
                              "0.05, and 0.3 for PhaseNet and EQTransformer as in the notebooks. A run's folder name "
@@ -159,6 +188,7 @@ class PickPage(QWidget):
             self.measured = None
         self.project, self.ctx = project, ctx
         self.refresh()
+        self.apply_features()
 
     def refresh(self):
         if self.project is None:
@@ -184,6 +214,7 @@ class PickPage(QWidget):
             s.prepared = self.prepared.currentData()
         self._fill_days(sets.get(s.prepared, []))
         self._filling = False
+        self.apply_features()
         self._update_estimate()
         self.show_results()
         self._buttons()
@@ -221,7 +252,7 @@ class PickPage(QWidget):
         s = self.settings
         s.models = [{"model": m, "weights": w, "p": round(self.p_thr[(m, w)].value(), 2),
                      "s": round(self.s_thr[(m, w)].value(), 2)}
-                    for (m, w), cb in self.use.items() if cb.isChecked()]
+                    for (m, w), cb in self.use.items() if cb.isChecked()] + self._own_in_use()
         s.date_from = self.day_from.currentData() or ""
         s.date_to = self.day_to.currentData() or ""
         self.project.settings["picking"] = s.to_json()
@@ -230,6 +261,57 @@ class PickPage(QWidget):
         self._update_estimate()
         self.show_results()
         self._buttons()
+
+    def _own_in_use(self):
+        """Own models run only while the feature is switched on."""
+        from .. import features as FT
+        return [dict(m) for m in (self.settings.own_models or [])] if FT.enabled("own_weights") else []
+
+    def apply_features(self):
+        from .. import features as FT
+        on = FT.enabled("own_weights")
+        self.own_box.setVisible(on)
+        s = self.settings
+        own = [m for m in s.models if str(m.get("weights", "")).startswith("file:")]
+        if not on and own:                            # switched off: never run, whatever was added before
+            s.models = [m for m in s.models if m not in own]
+            if self.project is not None:
+                self.project.settings["picking"] = s.to_json()
+                self.project.save()
+        self._show_own()
+
+    def _show_own(self):
+        from ..picking import model_label
+        self.own_list.clear()
+        for m in self.settings.own_models or []:
+            self.own_list.addItem(f"{model_label(m['model'], m['weights'])}: P {m['p']:g}, S {m['s']:g}   "
+                                  f"({m['weights'][5:]})")
+
+    def _add_own(self):
+        from ..picking import OWN, model_label, own_base
+        path, _ = QFileDialog.getOpenFileName(self, "A model saved with SeisBench", "", "SeisBench model (*.json *.pt)")
+        if not path:
+            return
+        base = own_base(path)
+        if not (os.path.exists(base + ".json") and os.path.exists(base + ".pt")):
+            QMessageBox.warning(self, "Incomplete model", f"{base}.json and {base}.pt must both be there.")
+            return
+        entry = {"model": self.own_type.currentText(), "weights": OWN + base, "p": round(self.own_p.value(), 2),
+                 "s": round(self.own_s.value(), 2)}
+        label = model_label(entry["model"], entry["weights"])
+        self.settings.own_models = [m for m in (self.settings.own_models or [])
+                                    if model_label(m["model"], m["weights"]) != label] + [entry]
+        self._show_own()
+        self._edited()
+
+    def _remove_own(self):
+        rows = sorted({i.row() for i in self.own_list.selectedIndexes()}, reverse=True)
+        own = list(self.settings.own_models or [])
+        for r in rows:
+            own.pop(r)
+        self.settings.own_models = own
+        self._show_own()
+        self._edited()
 
     def _buttons(self):
         busy = self.main.busy()

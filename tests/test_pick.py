@@ -183,3 +183,41 @@ def test_running_short_of_memory_picks_in_smaller_groups(prepared, monkeypatch):
     with pytest.raises(ValueError):
         monkeypatch.setattr(P, "run_model", lambda *a_, **k: (_ for _ in ()).throw(ValueError("not memory")))
         P.pick_hour(label, model, st.copy(), a, a + 3600, ps, {})
+
+
+def test_own_weights_pick_exactly_like_the_same_published_weights(prepared, tmp_path):
+    """The published PhaseNet saved as if it were your own model: same picks, under its own label."""
+    import seisbench.models as sbm
+    from workbench.picking import OWN, model_label, own_base
+    project, ps, cache = prepared
+    base = str(tmp_path / "kamchatka_v1")
+    sbm.PhaseNet.from_pretrained("original").save(base)
+    assert own_base(base + ".json") == base == own_base(base + ".pt")
+    own = {"model": "PhaseNet", "weights": OWN + base, "p": 0.3, "s": 0.3}
+    assert model_label(own["model"], own["weights"]) == "PhaseNet-own-kamchatka_v1"
+    s2 = PickSettings(models=[own], prepared="direct", date_from="2026-08-10", date_to="2026-08-10")
+    res = PickRun(project, s2).run()
+    df = pd.read_csv(res["master"])
+    assert set(df["model"]) == {"PhaseNet-own-kamchatka_v1"} and res["picks"] == 3 * 46
+
+
+def test_own_weights_never_run_when_switched_off(tmp_path, monkeypatch):
+    import os
+    monkeypatch.setenv("CATALOGUE_WORKBENCH_HOME", str(tmp_path / "home"))
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench import features as FT
+    from workbench.gui.main_window import MainWindow
+    win = MainWindow()
+    pk = win.pick_page
+    own = {"model": "PhaseNet", "weights": "file:/x/kamchatka_v1", "p": 0.3, "s": 0.3}
+    pk.settings.own_models = [own]
+    pk.settings.models = [{"model": "PhaseNet", "weights": "original", "p": 0.3, "s": 0.3}, dict(own)]
+    pk.apply_features()
+    assert pk.own_box.isHidden() and all(not m["weights"].startswith("file:") for m in pk.settings.models)
+    FT.save({"own_weights": True})
+    win.apply_features()
+    assert not pk.own_box.isHidden() and pk._own_in_use() == [own] and pk.own_list.count() == 1
+    win.close()
+    app.processEvents()

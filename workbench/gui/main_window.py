@@ -904,6 +904,8 @@ class MainWindow(QMainWindow):
         self.tools_menu.menuAction().setVisible(bool(self.tools_menu.actions()))
         if hasattr(self, "events_page"):
             self.events_page.apply_features()
+        if hasattr(self, "pick_page"):
+            self.pick_page.apply_features()
 
     def edit_features(self):
         from .. import features as FT
