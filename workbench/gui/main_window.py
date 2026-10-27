@@ -899,6 +899,8 @@ class MainWindow(QMainWindow):
         self.tools_menu.clear()
         if on.get("directions"):
             self.tools_menu.addAction(QAction("Directions (rose diagram)...", self, triggered=self.open_directions))
+        if on.get("snr"):
+            self.tools_menu.addAction(QAction("Signal-to-noise per pick...", self, triggered=self.open_snr))
         if on.get("exports"):
             self.tools_menu.addAction(QAction("Export for NonLinLoc and HypoDD...", self, triggered=self.export_locators))
         self.tools_menu.menuAction().setVisible(bool(self.tools_menu.actions()))
@@ -915,6 +917,15 @@ class MainWindow(QMainWindow):
             FT.save(dlg.chosen())
             self.apply_features()
         return dlg
+
+    def open_snr(self):
+        from .snr_dialog import SNRDialog
+        if self.project is None:
+            QMessageBox.information(self, "No project", "Open a project first.")
+            return None
+        self.snr_dialog = SNRDialog(self)
+        self.snr_dialog.show()
+        return self.snr_dialog
 
     def export_locators(self):
         """Every picker's checked catalogue, exported; the pick errors from each picker's own margins."""

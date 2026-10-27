@@ -221,3 +221,25 @@ def test_own_weights_never_run_when_switched_off(tmp_path, monkeypatch):
     assert not pk.own_box.isHidden() and pk._own_in_use() == [own] and pk.own_list.count() == 1
     win.close()
     app.processEvents()
+
+
+def test_signal_to_noise_tells_arrivals_from_noise(prepared):
+    """PhaseNet's picks on the synthetic earthquakes stand well above the noise; picks at random times do not."""
+    import numpy as np
+    from workbench import snr as SN
+    from workbench.associate import load_picks
+    project, ps, cache = prepared
+    res = PickRun(project, ps, cache=cache).run()
+    by_picker, folder = SN.run(project, res["master"])
+    med = by_picker.set_index(["model", "phase"]).loc[("PhaseNet", "P"), "snr_median"]
+    assert med > 3, by_picker
+    picks = load_picks(res["master"])
+    rng = np.random.default_rng(0)
+    rand = picks.copy()
+    rand["epoch"] = rng.uniform(picks["epoch"].min() + 60, picks["epoch"].max() - 60, len(rand))
+    from workbench.prepare import direct_view
+    noise = SN.pick_snr(direct_view(project), rand)
+    assert 0.5 < float(noise["snr"].median()) < 2.0, noise["snr"].describe()
+    import os
+    assert all(os.path.exists(os.path.join(folder, f)) for f in ("snr.csv", "snr_summary.csv", "snr_by_station.csv",
+                                                                  "snr_settings.json"))

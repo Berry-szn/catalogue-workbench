@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0rc6
+
+- Optional feature, Signal-to-noise per pick (Tools > Signal-to-noise): for every pick of a run, the RMS amplitude in
+  a window after the pick over the RMS before it, band-passed, from the same data the pickers saw (the no-copy
+  plan); the vertical for P, both horizontals for S; each station-hour read once. The band and windows are stated
+  settings, recorded in snr_settings.json. The summary gives quantiles per picker and per station, not a pass mark.
+  On Bolshe-Bannye (27 to 28 July): EQTransformer's P picks have a median ratio of 10.6, PhaseNet's 2.9, with a
+  tenth of PhaseNet's P picks at 1.35 or below, close to noise.
+
 ## 1.0.0rc5
 
 - Optional feature, Own picker weights: the Pick page gains a box to add a PhaseNet or EQTransformer saved with

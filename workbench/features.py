@@ -20,6 +20,9 @@ FEATURES = {
     "own_weights": ("Own picker weights",
                     "Pick with your own PhaseNet or EQTransformer weights, saved with SeisBench's model.save(), "
                     "alongside the published ones. Adds a box to the Pick page."),
+    "snr": ("Signal-to-noise per pick",
+            "For every pick of a run, the band-passed amplitude after the pick over the amplitude before it, from the "
+            "same data the pickers saw: an independent look at the picks. Adds Tools > Signal-to-noise."),
 }
 
 

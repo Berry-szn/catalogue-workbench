@@ -67,3 +67,21 @@ def test_the_rayleigh_test_tells_a_direction_from_none():
     rng = np.random.default_rng(0)
     assert DI.rayleigh(rng.uniform(0, 360, 200)) > 0.05, "uniform directions: no preferred direction"
     assert DI.rayleigh(rng.normal(120, 15, 30) % 360) < 0.001, "a cluster: a preferred direction"
+
+
+def test_signal_to_noise_appears_only_when_switched_on(home):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench.gui.main_window import MainWindow
+    win = MainWindow()
+    assert not any("Signal-to-noise" in a.text() for a in win.tools_menu.actions())
+    FT.save({"snr": True})
+    win.apply_features()
+    assert [a.text() for a in win.tools_menu.actions()] == ["Signal-to-noise per pick..."]
+    win.project = SimpleNamespace(dir=home)
+    dlg = win.open_snr()
+    assert dlg.f1.value() == 1.0 and dlg.f2.value() == 20.0
+    win.project = None
+    win.close()
+    app.processEvents()
