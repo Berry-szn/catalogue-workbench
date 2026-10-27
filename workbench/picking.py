@@ -477,11 +477,23 @@ def _fmt_duration(s):
     return f"{s / 3600:.1f} hours"
 
 
+def pick_key(s):
+    """What decides an hour's picks, and nothing else: each picker with its weights and thresholds, your own
+    models, and which prepared data are read. A setting added in a later version never changes it, so finished
+    hours stay finished across versions (before 1.0.0rc17 the whole settings were used, and a new field such as
+    own_models made every hour count as not done)."""
+    def one(m):
+        return [str(m.get("model")), str(m.get("weights", "")), m.get("p"), m.get("s"), str(m.get("path", ""))]
+    return {"models": sorted(one(m) for m in s.models), "own": sorted(one(m) for m in (s.own_models or [])),
+            "prepared": s.prepared}
+
+
 def estimate_text(measured, n_stations, n_days, info, model_names):
     one = measured["seconds_per_station_hour"] * n_stations * 24
     full = one * n_days
     stations = f"{n_stations} station{'s' if n_stations != 1 else ''}"
-    whole = (f"All {n_days} prepared days would be about {_fmt_duration(full)}." if n_days > 1
+    whole = (f"All {n_days} prepared days, every station every hour, would be about {_fmt_duration(full)}: an "
+             f"upper limit, since stations without data and hours already picked take no time." if n_days > 1
              else "One day is prepared.")
     base = f"One day, {stations}, {model_names}: about {_fmt_duration(one)}. {whole}"
     if measured["device"] == "cuda":
@@ -517,7 +529,7 @@ class PickRun:
     def plan(self):
         units = prepared_units(self.p, self.s.prepared)
         days = day_list(self.s, units)
-        key = {k: v for k, v in self.s.to_json().items() if k not in ("date_from", "date_to", "device")}
+        key = pick_key(self.s)
         hours = []
         for day in days:
             d0 = datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp()
@@ -530,14 +542,39 @@ class PickRun:
                     if not direct_view(self.p).covers(w0, w1):
                         continue
                 files = files_for(units, w0 - PAD_S, w1 + PAD_S)
+                hid = datetime.fromtimestamp(w0, tz=timezone.utc).strftime("%Y-%m-%d-%H")
                 if self.s.prepared == "direct":
                     from .prepare import direct_view
-                    fp = ["direct", direct_view(self.p).fingerprint]
+                    # Per hour: only the raw files this hour reads and the settings (before 1.0.0rc17 it was the
+                    # whole plan, so preparing more days made every finished hour count as not done).
+                    fp = direct_view(self.p).window_fingerprint(w0 - PAD_S, w1 + PAD_S)
+                    hours.append((hid, w0, w1, files, "v2:" + _hash({"s": key, "files": fp})))
                 else:
                     fp = [(str(f.relative_to(self.p.dir)), f.stat().st_size, f.stat().st_mtime_ns) for f in files]
-                hid = datetime.fromtimestamp(w0, tz=timezone.utc).strftime("%Y-%m-%d-%H")
-                hours.append((hid, w0, w1, files, _hash({"s": key, "files": fp})))
+                    hours.append((hid, w0, w1, files, "v2:" + _hash({"s": key, "files": fp})))
         return hours
+
+    def todo(self, hours, done):
+        """The hours still to pick, and the hours picked by an earlier version that are kept: an hour whose
+        fingerprint was made the old way counts as done when its pick file is newer than every file it read (the
+        raw files without a copy, the prepared files with one)."""
+        todo, kept = [], []
+        for h in hours:
+            f = self.hours_dir / f"picks_{h[0]}.csv"
+            old = done.get((self.s.tag, h[0]))
+            if f.exists() and old == h[4]:
+                continue
+            if f.exists() and old and h[4].startswith("v2:") and not old.startswith("v2:"):
+                if self.s.prepared == "direct":
+                    from .prepare import direct_view
+                    newest = direct_view(self.p).newest_file_time(h[1] - PAD_S, h[2] + PAD_S)
+                else:
+                    newest = max((x.stat().st_mtime for x in h[3] if x.exists()), default=0.0)
+                if f.stat().st_mtime >= newest:
+                    kept.append((h[0], h[4]))
+                    continue
+            todo.append(h)
+        return todo, kept
 
     def run(self):
         warnings.filterwarnings("ignore")
@@ -546,8 +583,15 @@ class PickRun:
         hours = self.plan()
         if not hours:
             raise RuntimeError("No prepared data in that date range.")
-        todo = [h for h in hours if done.get((self.s.tag, h[0])) != h[4]
-                or not (self.hours_dir / f"picks_{h[0]}.csv").exists()]
+        todo, kept = self.todo(hours, done)
+        from .safeio import append_line
+        for hid, hsh in kept:                       # recorded under the new fingerprint, so this happens once
+            append_line(self.done_path, f"{self.s.tag}\t{hid}\t{hsh}")
+        if kept:
+            self.p.log_errors("pick", [{"path": "done_pick.txt", "error":
+                                        f"{len(kept)} hours picked by an earlier version were kept: their raw "
+                                        f"files are unchanged since they were picked."}])
+        self.kept_from_earlier = len(kept)
         snap = self.p.snapshot("pick", {"pick_settings": self.s.to_json(), "hours_planned": len(hours)})
         models = []
         if todo:
@@ -580,7 +624,7 @@ class PickRun:
                     self.p.log_errors("pick", [{"path": hid, "error": n} for n in notes])
             del st
             gc.collect()                                   # release the hour before the next one
-            from .safeio import append_line, to_csv, write_text
+            from .safeio import to_csv, write_text
             to_csv(pd.DataFrame(rows, columns=PICK_COLUMNS), self.hours_dir / f"picks_{hid}.csv", index=False)
             write_text(self.hours_dir / f"coverage_{hid}.json", json.dumps(cov))
             append_line(self.done_path, f"{self.s.tag}\t{hid}\t{hsh}")      # only now is the hour done
@@ -593,6 +637,7 @@ class PickRun:
         master = self.write_master()
         result = {"hours_run": n_run, "hours_planned": len(hours),
                   "hours_already_done": len(hours) - len(todo), "stopped": stopped,
+                  "hours_kept_from_earlier_version": getattr(self, "kept_from_earlier", 0),
                   "took_s": round(time.monotonic() - t0, 1), "master": str(master),
                   "picks": int(self.count(master))}
         data = json.loads(snap.read_text(encoding="utf-8"))

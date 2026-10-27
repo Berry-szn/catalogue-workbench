@@ -1,6 +1,9 @@
 """Stage 3 engine. The picking part is skipped when SeisBench or the weights are not available."""
 
+import os
 import threading
+import time
+from datetime import datetime, timezone
 
 import pandas as pd
 import pytest
@@ -33,6 +36,7 @@ def test_threshold_sweep_counts_down():
 def test_estimate_states_what_is_assumed():
     t = estimate_text({"seconds_per_station_hour": 2.0, "device": "cpu"}, 30, 51, {"name": ""}, "PhaseNet")
     assert "about 24 minutes" in t and "20.4 hours" in t and "not measured here" in t
+    assert "upper limit" in t and "hours already picked take no time" in t
 
 
 @pytest.fixture(scope="module")
@@ -243,3 +247,85 @@ def test_signal_to_noise_tells_arrivals_from_noise(prepared):
     import os
     assert all(os.path.exists(os.path.join(folder, f)) for f in ("snr.csv", "snr_summary.csv", "snr_by_station.csv",
                                                                   "snr_settings.json"))
+
+
+def test_preparing_more_days_keeps_finished_hours(prepared):
+    """No-copy picking: an hour's fingerprint covers only its own raw files and the settings, so preparing a longer
+    date range or adding files for other days does not make finished hours count as not done (a report on rc14)."""
+    import json
+    project, ps, cache = prepared
+    plan_path = project.dir / "01_prepared" / "direct" / "plan.json"
+    orig = plan_path.read_text(encoding="utf-8")
+    try:
+        before = {h[0]: h[4] for h in PickRun(project, ps).plan()}
+        plan = json.loads(orig)
+        plan["settings"]["date_to"] = "2026-09-30"
+        if plan.get("range"):
+            plan["range"] = [plan["range"][0], plan["range"][1] + 40 * 86400]
+        later = datetime(2026, 8, 20, tzinfo=timezone.utc).timestamp()
+        plan["env"].append({"path": "LATER/later_day.mseed", "start": later, "end": later + 86400, "size": 1000})
+        plan_path.write_text(json.dumps(plan), encoding="utf-8")
+        assert {h[0]: h[4] for h in PickRun(project, ps).plan()} == before
+        plan["settings"]["target_rate"] = 50.0
+        plan_path.write_text(json.dumps(plan), encoding="utf-8")
+        after = {h[0]: h[4] for h in PickRun(project, ps).plan()}
+        assert all(after[k] != before[k] for k in before), "a changed setting still means picking again"
+    finally:
+        plan_path.write_text(orig, encoding="utf-8")
+
+
+def test_hours_picked_by_an_earlier_version_are_kept(prepared):
+    project, ps, cache = prepared
+    PickRun(project, ps, cache=cache).run()
+    done_path = project.logs / "done_pick.txt"
+    orig = done_path.read_text(encoding="utf-8")
+    try:
+        old = "\n".join(f"{a}\t{b}\t0123456789abcdef" if a == ps.tag else ln
+                        for ln in orig.splitlines() for a, b, *_ in [ln.split("\t") + ["", ""]]) + "\n"
+        done_path.write_text(old, encoding="utf-8")
+        run = PickRun(project, ps, cache=cache)
+        hours = run.plan()
+        todo, kept = run.todo(hours, run._done())
+        assert not todo and len(kept) == len(hours), "unchanged data: every hour kept, nothing picked again"
+        from workbench.prepare import direct_view
+        dv = direct_view(project)
+        h = hours[0]
+        raw = [dv.data_dir / p for p in dv._rows(h[1] - 60, h[2] + 60).index]
+        future = time.time() + 3600
+        os.utime(raw[0], (future, future))
+        todo, kept = run.todo(hours, run._done())
+        reads = [x[0] for x in hours if raw[0] in [dv.data_dir / p for p in dv._rows(x[1] - 60, x[2] + 60).index]]
+        assert sorted(x[0] for x in todo) == sorted(reads), "exactly the hours that read the changed file"
+        res = PickRun(project, ps, cache=cache).run()
+        assert res["hours_kept_from_earlier_version"] == len(hours) - len(todo)
+    finally:
+        done_path.write_text(orig, encoding="utf-8")
+
+
+def test_the_fingerprint_holds_only_what_changes_picks():
+    from workbench.picking import pick_key
+    s = PickSettings(prepared="direct")
+    other = PickSettings.from_json({**s.to_json(), "device": "cuda", "date_from": "2026-08-01", "date_to": "2026-10-06"})
+    assert pick_key(other) == pick_key(s) and set(pick_key(s)) == {"models", "own", "prepared"}
+    s.models[0]["p"] = 0.5
+    assert pick_key(s) != pick_key(other), "a threshold does change the picks"
+
+
+def test_copied_files_keep_hours_from_an_earlier_version(prepared, tmp_path):
+    project, ps, cache = prepared
+    s = PickSettings(models=ps.models, prepared="30min", date_from=ps.date_from, date_to=ps.date_to)
+    run = PickRun(project, s)
+    run.hours_dir.mkdir(parents=True, exist_ok=True)
+    src = tmp_path / "unit.mseed"
+    src.write_bytes(b"x")
+    old = time.time() - 3600
+    os.utime(src, (old, old))
+    picks = run.hours_dir / "picks_2026-08-10-05.csv"
+    picks.write_text("x\n")
+    h = ("2026-08-10-05", 0.0, 3600.0, [src], "v2:new")
+    todo, kept = run.todo([h], {(s.tag, h[0]): "0123456789abcdef"})
+    assert not todo and kept == [(h[0], "v2:new")], "file unchanged since: kept"
+    os.utime(src, (time.time() + 60, time.time() + 60))
+    todo, kept = run.todo([h], {(s.tag, h[0]): "0123456789abcdef"})
+    assert todo == [h] and not kept, "file rewritten since: picked again"
+    picks.unlink()

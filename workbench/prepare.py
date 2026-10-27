@@ -631,6 +631,33 @@ class DirectView:
         self.data_dir = project.data_dir
         self.range = tuple(plan.get("range") or (float("-inf"), float("inf")))
         self.fingerprint = _hash(plan)
+        # What decides the data of a window: the settings (not the date range, which only says which windows
+        # exist), the pre-install cuts, and the raw files overlapping it.
+        self._key = {"engine": plan.get("engine"), "cuts": plan.get("cuts", {}),
+                     "settings": {k: v for k, v in plan["settings"].items()
+                                  if k not in ("date_from", "date_to", "chunk", "write_files")}}
+
+    def _rows(self, a, b):
+        return self.env[(self.env["start"] < b) & (self.env["end"] >= a)] if len(self.env) else self.env
+
+    def window_fingerprint(self, a, b):
+        """A fingerprint of the data in [a, b): it changes only when a file read for it, or a setting, changes.
+        Preparing more days, or adding files for other days, leaves it as it was."""
+        rows = self._rows(a, b)
+        files = sorted((str(p), round(float(r["start"]), 3), round(float(r["end"]), 3),
+                        int(r["size"]) if "size" in rows and r["size"] == r["size"] else 0)
+                       for p, r in rows.iterrows())
+        return _hash({**self._key, "files": files})
+
+    def newest_file_time(self, a, b):
+        """The latest modification time of the raw files read for [a, b) (0 when none can be found)."""
+        times = []
+        for p in self._rows(a, b).index:
+            try:
+                times.append((self.data_dir / p).stat().st_mtime)
+            except OSError:
+                pass
+        return max(times) if times else 0.0
 
     def covers(self, a, b):
         """Whether any raw file in the plan has data inside [a, b), within the date range."""

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.0rc17
+
+- Fixed (reported on rc14): picking from the raw files (no copy) started again from the first hour after the data
+  were prepared for a longer date range. Each hour's "already done" fingerprint was made from the whole no-copy plan,
+  so any change to the plan (more days, files for other days) made every finished hour count as not done. It is now
+  made from the raw files that hour reads and the settings only: preparing more days or adding files for other days
+  leaves finished hours alone, and a changed setting or a changed file still means picking again.
+- Fixed (seen by comparing 0.6.3 and rc14 on one project: 832 hours done in one, none in the other): the fingerprint
+  also held every pick setting, so a setting added in a later version (own_models, in rc5) made every finished hour
+  count as not done. It now holds only what changes the picks: each picker with its weights and thresholds, your own
+  models, and which prepared data are read.
+- Hours picked by any earlier version are kept when their pick file is newer than every file they read (the raw files
+  without a copy, the prepared files with one): their data have not changed since. They are recorded under the new
+  fingerprint, and the run reports how many were kept.
+- The time estimates say what they assume: the whole-run estimate is for every station every hour, an upper limit;
+  the time left during a run is marked as a first guess for its first three hours.
+
 ## 1.0.0rc16
 
 - Settings > Language / Язык now offers to restart at once, in both languages, and restarts the program in the chosen

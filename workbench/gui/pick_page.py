@@ -436,8 +436,9 @@ class PickPage(QWidget):
         done = f" {info['skipped']} hours were already done." if info["skipped"] else ""
         left = info["left"]
         left_text = f"{left / 3600:.1f} h" if left > 5400 else f"{left / 60:.0f} min"
+        guess = " (a first guess; it settles after a few hours)" if info["n"] <= 3 else ""
         self.progress_text.setText(f"Hour {info['n']} of {info['total']} ({info['hour']}). "
-                                   f"{info['picks']:,} picks in that hour. About {left_text} left.{done}")
+                                   f"{info['picks']:,} picks in that hour. About {left_text} left{guess}.{done}")
         self.headline.setText(f"Picking: hour {info['n']:,} of {info['total']:,}. The results appear here when the "
                               f"run stops or finishes.")
         self.headline.setStyleSheet("")
