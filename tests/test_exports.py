@@ -1,5 +1,7 @@
 """Exports for NonLinLoc and HypoDD, from a synthetic catalogue."""
 
+import os
+
 import pandas as pd
 import pytest
 
@@ -61,6 +63,23 @@ def test_the_export_tool_appears_only_when_switched_on(tmp_path, monkeypatch):
     assert not any("Export" in a.text() for a in win.tools_menu.actions())
     FT.save({"exports": True})
     win.apply_features()
-    assert [a.text() for a in win.tools_menu.actions()] == ["Export for NonLinLoc and HypoDD..."]
+    assert [a.text() for a in win.tools_menu.actions()] == ["Export for NonLinLoc, HypoDD and DIMAS..."]
     win.close()
     app.processEvents()
+
+
+def test_dimas_files_read_back_identically(tmp_path):
+    from workbench.benchmark import read_manual
+    from workbench.exports import export_dimas
+    co, cat = _catalogue(tmp_path)
+    co = {k: (v[0], v[1], 0.385) for k, v in co.items()}
+    r = export_dimas(str(cat), "Synthetic", co, ["SY." + k + ".00." for k in co])
+    pk = pd.read_csv(cat / "catalogues" / "Synthetic" / "picks_Synthetic_ALL.dat", dtype={"event_id": str})
+    events, _ = read_manual(r["folder"])
+    assert len(events) == pk["event_id"].nunique() == r["events_dimas"]
+    got = sorted((s_, ph, round(t, 3)) for e in events for s_, ph, t in e["picks"])
+    t = (pd.to_datetime(pk["arrival_UTC"], utc=True, format="mixed") - pd.Timestamp("1970-01-01", tz="UTC")) / pd.Timedelta(seconds=1)
+    want = sorted((s_, ph, round(x, 3)) for s_, ph, x in zip(pk["station"], pk["phase"], t))
+    assert got == want, "every pick comes back, at the same time"
+    one = open(os.path.join(r["folder"], sorted(f for f in os.listdir(r["folder"]) if f.endswith(".pks"))[0]), "rb").read()
+    assert b"\r\n" in one and b" 00-HHZ SY P ? e " in one and b" 385!" in one

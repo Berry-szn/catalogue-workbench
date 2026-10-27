@@ -61,8 +61,8 @@ def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None):
     with open(os.path.join(out, "hypodd_station.dat"), "w", encoding="utf-8") as fh:
         for sta in used:
             if sta in coords:
-                lat, lon, elev = coords[sta]
-                fh.write(f"{sta:<7} {lat:9.4f} {lon:10.4f} {elev:7.0f}\n")
+                lat, lon, elev_km = coords[sta]
+                fh.write(f"{sta:<7} {lat:9.4f} {lon:10.4f} {elev_km * 1000.0:7.0f}\n")
     summary = {"picker": picker, "events_nonlinloc": int(pk["event_id"].nunique()), "picks_nonlinloc": int(len(pk)),
                "events_hypodd": len(ids), "picks_hypodd": n_picks, "sigma_p_s": round(sigma_p, 3),
                "sigma_s_s": round(sigma_s, 3), "folder": out}
@@ -75,3 +75,41 @@ def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None):
                  f"weights are the picker's confidence. hypodd_ids.csv maps HypoDD ids to event ids. Station "
                  f"elevations are in metres.\n")
     return summary
+
+
+def export_dimas(catalogue_dir, picker, coords, trace_ids=None, band="HH", out_dir=None):
+    """One .pks file per event, laid out as DIMAS writes them (#T and #G lines, Windows line ends), so an analyst can
+    open and correct the picks in DIMAS and the corrected files can be read back with Compare with manual picks.
+    Not held by the catalogue, so written as stated: polarity ?, quality e, level 0, weight 1, channel band + Z for P
+    and + E for S, and the network and location from the pick run's trace ids (XX and 00 without them). DIMAS's own
+    filter notes in brackets are left out. Elevations are in metres."""
+    folder = os.path.join(catalogue_dir, "catalogues", picker)
+    pk = pd.read_csv(os.path.join(folder, f"picks_{picker}_ALL.dat"), dtype={"event_id": str})
+    pk["t"] = pd.to_datetime(pk["arrival_UTC"], utc=True, format="mixed").dt.round("100us")
+    out = out_dir or os.path.join(catalogue_dir, "exports", picker, "dimas")
+    os.makedirs(out, exist_ok=True)
+    codes = {}
+    for tid in (trace_ids or []):
+        parts = str(tid).split(".")
+        if len(parts) >= 3 and parts[1] not in codes:
+            codes[parts[1]] = (parts[0] or "XX", parts[2] or "00")
+    n = 0
+    for eid, g in pk.groupby("event_id", sort=True):
+        lines = []
+        for r in g.sort_values("t").itertuples(index=False):
+            net, loc = codes.get(r.station, ("XX", "00"))
+            cha = band + ("Z" if r.phase == "P" else "E")
+            digits = f"{r.t:%Y%m%d%H%M%S}{r.t.microsecond // 100:04d}"
+            base = f"{r.station} {loc}-{cha} {net} {r.phase} ? e {digits} 0 1"
+            lines.append(f"#T{base}!")
+            if r.station in coords:
+                lat, lon, elev_km = coords[r.station]
+                lines.append(f"#G{base} {lat:.4f} {lon:.4f} {elev_km * 1000.0:.0f}!")
+        with open(os.path.join(out, f"{eid}.pks"), "w", encoding="utf-8", newline="") as fh:
+            fh.write("\r\n".join(lines) + "\r\n")
+        n += 1
+    with open(os.path.join(out, "README.txt"), "w", encoding="utf-8") as fh:
+        fh.write(f"{n} events of {picker}, one .pks file each, for correction in DIMAS. Written as stated where the "
+                 f"catalogue holds no value: polarity ?, quality e, level 0, weight 1, channel {band}Z for P and "
+                 f"{band}E for S. Read the corrected files back with Project > Compare with manual picks.\n")
+    return {"picker": picker, "events_dimas": n, "folder": out}

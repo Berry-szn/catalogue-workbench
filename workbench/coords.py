@@ -232,14 +232,47 @@ def build_stations(header, rows, mapping):
     return df, notes
 
 
-def elevation_unit(stations, unit="auto"):
-    """Elevations in metres. unit: metres, kilometres, or auto: values all under 10 in size and with decimals look
-    like kilometres (as in LOTOS-style files) and are read as kilometres, with a note saying so."""
+def lotos_layout(path):
+    """A LOTOS-style station file: no header row, and lines that mix tabs and spaces ("CODE<tab> lat  lon  elev")."""
+    try:
+        lines = [ln for ln in open(path, encoding="utf-8", errors="replace").read().splitlines() if ln.strip()][:20]
+    except OSError:
+        return False
+    if not lines:
+        return False
+    first = lines[0].replace("\t", " ").split()
+    numeric_first_row = len(first) >= 3 and all(_isnum(x) for x in first[1:3])
+    return numeric_first_row and sum("\t" in ln and " " in ln for ln in lines) >= max(1, len(lines) // 2)
+
+
+def _isnum(x):
+    try:
+        float(x)
+        return True
+    except ValueError:
+        return False
+
+
+def elevation_unit(stations, unit="auto", lotos=False):
+    """Elevations in metres, positive above sea level. unit: metres, kilometres, kilometres_depth (depth below sea
+    level in kilometres, negative above it, as in LOTOS station files), or auto: values all under 10 in size and
+    with decimals look like kilometres; in a LOTOS-style file with no value above zero they are read as depth.
+    Every choice is stated in a note."""
     if stations is None or "elev" not in stations or not len(stations):
         return stations, []
     e = stations["elev"]
     fin = e[np.isfinite(e)]
     looks_km = len(fin) > 0 and fin.abs().max() < 10 and (fin.abs() > 0).any() and not np.allclose(fin, fin.round())
+    depth = unit == "kilometres_depth" or (unit == "auto" and looks_km and lotos and (fin <= 0).all() and (fin < 0).any())
+    if depth:
+        stations = stations.copy()
+        stations["elev"] = -e * 1000.0
+        hi = stations.loc[stations["elev"].idxmax()]
+        why = ("the file has the LOTOS layout, every value is under 10 in size with decimals, and none is above zero"
+               if unit == "auto" else "as set under Project > Station elevation unit")
+        return stations, [f"Elevations read as depth below sea level in kilometres, negative above it, as in LOTOS "
+                          f"station files ({why}): {hi['station']} is at {hi['elev']:.0f} m above sea level. Change it "
+                          f"under Project > Station elevation unit."]
     if unit == "kilometres" or (unit == "auto" and looks_km):
         stations = stations.copy()
         stations["elev"] = e * 1000.0
@@ -256,7 +289,7 @@ def load_stations(path, mapping=None, elev_unit="auto"):
     if not mapping_complete(mapping):
         return None, header, rows, mapping, []
     stations, notes = build_stations(header, rows, mapping)
-    stations, unit_notes = elevation_unit(stations, elev_unit)
+    stations, unit_notes = elevation_unit(stations, elev_unit, lotos_layout(path))
     notes = list(notes) + unit_notes
     return stations, header, rows, mapping, notes
 

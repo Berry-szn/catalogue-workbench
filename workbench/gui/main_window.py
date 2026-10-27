@@ -506,8 +506,10 @@ class MainWindow(QMainWindow):
         from PySide6.QtWidgets import QInputDialog
         if self.project is None:
             return
-        names = ["auto", "metres", "kilometres"]
-        labels = ["Automatic: kilometres when every value is under 10 and has decimals", "Metres", "Kilometres"]
+        names = ["auto", "metres", "kilometres", "kilometres_depth"]
+        labels = ["Automatic: kilometres when every value is under 10 and has decimals; depth in a LOTOS-style file "
+                  "with no value above zero", "Metres", "Kilometres",
+                  "Kilometres of depth below sea level, negative above it (LOTOS)"]
         now = names.index(self.project.settings.get("station_elev_unit", "auto"))
         choice, ok = QInputDialog.getItem(self, "Station elevation unit", "Elevations in the station file are in:",
                                           labels, now, False)
@@ -906,7 +908,7 @@ class MainWindow(QMainWindow):
         if on.get("event_types"):
             self.tools_menu.addAction(QAction("Event types (VT/LP)...", self, triggered=self.open_event_types))
         if on.get("exports"):
-            self.tools_menu.addAction(QAction("Export for NonLinLoc and HypoDD...", self, triggered=self.export_locators))
+            self.tools_menu.addAction(QAction("Export for NonLinLoc, HypoDD and DIMAS...", self, triggered=self.export_locators))
         self.tools_menu.menuAction().setVisible(bool(self.tools_menu.actions()))
         if hasattr(self, "events_page"):
             self.events_page.apply_features()
@@ -959,12 +961,22 @@ class MainWindow(QMainWindow):
         ev = self.events_page
         s, _ = ev.resolved()
         model = ev.current_model()[0]
+        from ..exports import export_dimas
+        import pandas as _pd
+        src = ev.source.currentData()
+        try:
+            tids = _pd.read_csv(src, usecols=["trace_id"])["trace_id"].dropna().unique() if src else []
+        except (OSError, ValueError):
+            tids = []
         done = []
         for p in pickers:
             sp = settings_for(s, p, dict(ev.coords), model)[0]
-            done.append(export(str(cat), p, dict(ev.coords), *pick_sigmas(sp.e_p, sp.e_sp)))
+            d = export(str(cat), p, dict(ev.coords), *pick_sigmas(sp.e_p, sp.e_sp))
+            d.update(export_dimas(str(cat), p, dict(ev.coords), tids))
+            done.append(d)
         QMessageBox.information(self, "Exported", "\n".join(
-            f"{d['picker']}: NonLinLoc {d['events_nonlinloc']} events; HypoDD {d['events_hypodd']} located events"
+            f"{d['picker']}: NonLinLoc {d['events_nonlinloc']} events; HypoDD {d['events_hypodd']} located events; "
+            f"DIMAS {d['events_dimas']} .pks files"
             for d in done) + f"\n\nIn {cat / 'exports'}")
         return done
 

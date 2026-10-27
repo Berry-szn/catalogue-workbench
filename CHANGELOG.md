@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0rc9
+
+- Fixed: LOTOS station files give depth below sea level in kilometres, negative above it; they were read as
+  elevation, so every station of such a file was placed below sea level (on Bolshe-Bannye, BSP14 at -385 m instead of
+  +385 m, as DIMAS gives it). Grouping and the checks were not affected (they use differences in height); located
+  depths and exported elevations were. A LOTOS-style file (no header, tabs and spaces mixed) whose values are all in
+  kilometres and none above zero is now read as depth, with a note giving the highest station; a CSV is never
+  flipped (an ocean-bottom network keeps its negative elevations). Project > Station elevation unit offers the choice.
+- Fixed: the HypoDD station file wrote elevations held in kilometres as if they were metres (0 instead of 385).
+- Exports gain DIMAS: one .pks file per event, laid out as DIMAS writes them, for correction by an analyst and
+  reading back with Compare with manual picks; values the catalogue does not hold are written as stated in a README.
+
 ## 1.0.0rc8
 
 - Events page, Catalogues to write: the HQ catalogues and the consensus can each be switched off.
