@@ -28,18 +28,44 @@ class Filter:
         return "unfiltered"
 
 
-def best_chunk(project):
-    """The prepared set that reads a short window fastest: smallest files first."""
+NAMES = {"30min": "30-minute files", "hour": "hourly files", "day": "daily files", "direct": "from the raw files"}
+
+
+def best_chunk(project, t0=None, t1=None):
+    """The prepared set to read a window from: among the sets that cover the whole window, the one with the smallest
+    files (fastest for a short window); else one that covers part of it; None when none covers any of it. Without a
+    window, the set with the smallest files. A set prepared for other days is never chosen for this window, so data
+    prepared earlier for one day cannot hide the data of another."""
+    partial = None
     for chunk in ("30min", "hour", "day", "direct"):
-        if prepared_units(project, chunk):
+        units = prepared_units(project, chunk)
+        if not units:
+            continue
+        if t0 is None:
             return chunk
-    return None
+        covered = sum(max(0.0, min(u["end"], t1) - max(u["start"], t0)) for u in units)
+        if covered >= (t1 - t0) - 1e-6:
+            return chunk
+        if covered > 0 and partial is None:
+            partial = chunk
+    return partial
+
+
+def prepared_days(project):
+    """Which days each prepared set holds, in words, for a message when a window has no data."""
+    out = []
+    for chunk in ("30min", "hour", "day", "direct"):
+        days = sorted({u["day"] for u in prepared_units(project, chunk)})
+        if days:
+            span = days[0] if len(days) == 1 else f"{days[0]} to {days[-1]} ({len(days)} days)"
+            out.append(f"{NAMES[chunk]}, {span}")
+    return "; ".join(out)
 
 
 def load(project, t0, t1, stations=None, channels=None, chunk=None, pad=5.0):
     from obspy import Stream
     from .picking import read_prepared
-    chunk = chunk or best_chunk(project)
+    chunk = chunk or best_chunk(project, t0, t1)
     if chunk is None:
         return Stream(), None
     st = Stream()

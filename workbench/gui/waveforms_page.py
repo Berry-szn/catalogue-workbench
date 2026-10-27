@@ -264,8 +264,10 @@ class WaveformsPage(QWidget):
         fig = self.fig.figure
         fig.clear()
         if not rows:
-            self.fig.blank("No prepared data in this window. Prepare these days in Stage 2." if chunk is None
-                           else "No data for these stations in this window.")
+            days = W.prepared_days(self.project) if self.project is not None else ""
+            self.fig.blank(("No prepared data covers this window. " + (f"Prepared: {days}. " if days else "") +
+                            "Choose an event from those days, or prepare this day on the Prepare page.")
+                           if chunk is None else "No data for these stations in this window.")
             return
         spec = self.spec.isChecked()
         if spec:

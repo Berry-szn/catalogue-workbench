@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0rc11
+
+- Fixed (reported by users of 0.6.3): the Waveforms page read every window from the prepared set with the smallest
+  files, whatever days it held. After preparing one day as 30-minute or hourly files and working on another day
+  prepared differently (for example from the raw files), every window of the new day showed "No data for these
+  stations in this window", even after restarting. Each window is now read from a set that covers it (the fastest of
+  those that do); when none does, the page says which days each prepared set holds.
+
 ## 1.0.0rc10
 
 - Optional feature, Run report (Tools > Run report): the whole project in one self-contained HTML file with its
