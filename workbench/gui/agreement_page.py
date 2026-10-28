@@ -53,7 +53,7 @@ class AgreementPage(QWidget):
         ll.addWidget(self.pick_box)
         box = QGroupBox("Consensus")
         form = QFormLayout(box)
-        self.n_min = ispin(1, 10, 2)
+        self.n_min = ispin(2, 10, 2)          # agreement needs two; every arrival once is the merge
         self.must = QComboBox()
         self.mode = QComboBox()
         self.mode.addItem("Earthquakes confirmed by N pickers", "events")
@@ -86,6 +86,10 @@ class AgreementPage(QWidget):
         self.note = QLabel("")
         self.note.setWordWrap(True)
         ll.addWidget(self.note)
+        self.merge_note = QLabel("")
+        self.merge_note.setWordWrap(True)
+        self.merge_note.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        ll.addWidget(self.merge_note)
         ll.addStretch(1)
         scroll.setWidget(left)
         split.addWidget(scroll)
@@ -136,9 +140,39 @@ class AgreementPage(QWidget):
         except Exception:
             return [], path
 
+    def show_merge(self):
+        """What a merge written by Build events did: arrivals, who saw them, and events and stations per event
+        against each merged picker on its own. Read from the catalogue files, never recomputed."""
+        import json
+        import pandas as pd
+        cats = self.project.dir / "05_catalogue" / "catalogues" if self.project is not None else None
+        parts = []
+        for folder in sorted(cats.glob("MERGED_*")) if cats is not None and cats.exists() else []:
+            try:
+                rep = json.loads((folder / "merge_report.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            from ..merge import report_text
+            rows = []
+            for name in list(rep["picks_per_picker"]) + [folder.name]:
+                f = cats / name / f"picks_{name}_ALL.dat"
+                try:
+                    p = pd.read_csv(f, dtype={"event_id": str}, usecols=["event_id", "station"])
+                    per = p.groupby("event_id")["station"].nunique()
+                    rows.append(f"<tr><td>{'<b>merged</b>' if name == folder.name else name}</td>"
+                                f"<td align='right'>{len(per):,}</td><td align='right'>{per.median():.0f}</td></tr>")
+                except (OSError, ValueError):
+                    rows.append(f"<tr><td>{name}</td><td colspan='2'>not built in this run</td></tr>")
+            parts.append(f"<b>{folder.name}</b><br>{report_text(rep)}<br>"
+                         "<table cellpadding='3'><tr><th align='left'>Catalogue</th><th>Events</th>"
+                         "<th>Median stations per event</th></tr>" + "".join(rows) + "</table>")
+        self.merge_note.setText(("<br><b>Merged catalogues</b> (built on the Events page)<br>" + "<br>".join(parts))
+                                if parts else "")
+
     def refresh(self):
         if self.project is None:
             return
+        self.show_merge()
         models, _ = self._models()
         saved = (self.project.settings.get("agreement") or {}).get("ticked")
         for b in self.boxes.values():

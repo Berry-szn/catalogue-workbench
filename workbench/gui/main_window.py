@@ -919,6 +919,17 @@ class MainWindow(QMainWindow):
             self.tools_menu.addAction(QAction("Event types (VT/LP)...", self, triggered=self.open_event_types))
         if on.get("run_report"):
             self.tools_menu.addAction(QAction("Run report...", self, triggered=self.make_report))
+        self.plugin_errors = []
+        for mod, name, err in FT.plugins():           # add-ons from this computer's plugins folder
+            if mod is not None:
+                try:
+                    mod.add_to(self, self.tools_menu)
+                    continue
+                except Exception as exc:
+                    err = f"{type(exc).__name__}: {exc}"
+            self.plugin_errors.append(f"{name}: {err}")
+            import logging
+            logging.getLogger(__name__).warning("add-on %s not loaded: %s", name, err)
         self.tools_menu.menuAction().setVisible(bool(self.tools_menu.actions()))
         if hasattr(self, "events_page"):
             self.events_page.apply_features()

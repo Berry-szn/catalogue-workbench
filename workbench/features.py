@@ -87,3 +87,27 @@ def save_appearance(a):
              "language": a.get("language", load_appearance().get("language", "en"))}
     (home() / "appearance.json").write_text(json.dumps(clean, indent=1), encoding="utf-8")
     return clean
+
+
+def plugins():
+    """Add-ons: Python files in the plugins folder of this computer's settings (CATALOGUE_WORKBENCH_HOME/plugins).
+    Each defines TITLE and add_to(window, menu), which adds its entries to the Tools menu. Only files the user put
+    there are loaded. Returns [(module or None, file name, error text)]: an add-on that fails is reported, never
+    allowed to stop the program."""
+    import importlib.util
+    import traceback
+    folder = home() / "plugins"
+    out = []
+    if not folder.is_dir():
+        return out
+    for f in sorted(folder.glob("*.py")):
+        try:
+            spec = importlib.util.spec_from_file_location(f"workbench_plugin_{f.stem}", f)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            if not callable(getattr(mod, "add_to", None)):
+                raise AttributeError("no add_to(window, menu)")
+            out.append((mod, f.name, ""))
+        except Exception:
+            out.append((None, f.name, traceback.format_exc(limit=3)))
+    return out

@@ -101,7 +101,11 @@ model.</p>""" + _rows([
          "Higher: a smaller, cleaner subset."),
         ("Catalogues to write", "HQ and consensus on", "Off: that catalogue is not written at all."),
         ("Consensus between, confirmed by at least", "EQTransformer and PhaseNet, 2", "Any two or more pickers; "
-                                                    "higher N: fewer, surer picks; 1 merges every ticked picker."),
+                                                    "higher N: fewer, surer picks."),
+        ("Merge", "off; every picker when on", "Every arrival any ticked picker saw, each once, merged before "
+                                               "grouping: events on more stations, false picks of every picker too. "
+                                               "Between two picks of one arrival: measured accuracy first, then "
+                                               "confidence."),
         ("S minus P limit", "constant Vp/Vs", "Any velocity structure: looser, always valid."),
         ("Hypocentre check", "flag", "Remove drops events no single source fits, and misfitting picks."),
     ]) + """

@@ -1,5 +1,6 @@
 """Consensus between any pickers, N of M, and HQ and consensus catalogues that can be switched off."""
 
+import json
 import os
 
 import numpy as np
@@ -110,14 +111,75 @@ def test_the_events_page_controls(tmp_path):
     app.processEvents()
 
 
-def test_one_merges_every_arrival_once(tmp_path):
+def _stations_per_event(folder, name):
+    p = pd.read_csv(folder / name / f"picks_{name}_ALL.dat", dtype={"event_id": str})
+    return p.groupby("event_id")["station"].nunique()
+
+
+def test_the_merge_is_its_own_catalogue(tmp_path):
     st, co, path = _picks(tmp_path)
-    s, out = _run(tmp_path, "merge", st, co, path, consensus_pickers=["EQT", "PhaseNet", "VolPick"], consensus_min=1)
-    cats = {m: read_catalogue(str(out / "ev" / f"catalogue_{m}_RAW.csv")) for m in ("EQT", "PhaseNet", "VolPick")}
-    merged, n_all, k1 = consensus_n(cats, 1, s.match_s)
-    _, _, k2 = consensus_n(cats, 2, s.match_s)
-    assert k1 > k2 and k1 >= max(len(c) for c in cats.values()) * 0.9
-    for (sta, ph), g in merged.groupby(["station", "phase"]):
-        assert (np.diff(np.sort(g["epoch"].values)) > s.match_s).all(), "each arrival once"
-    tiers = pd.read_csv(out / "ev" / "tiers_summary.csv")
-    assert tiers["agreement"].dropna().str.startswith("merged:").any()
+    names = ["EQT", "PhaseNet", "VolPick"]
+    s, out = _run(tmp_path, "merge", st, co, path, write_merged=True, merged_pickers=names)
+    label = "MERGED_EQT+PhaseNet+VolPick"
+    cats = out / "cat" / "catalogues"
+    for f in (f"events_{label}.csv", "merge_sources.csv", "merge_report.json"):
+        assert (cats / label / f).exists(), f
+    src = pd.read_csv(cats / label / "merge_sources.csv")
+    tt = pd.to_datetime(src["time_UTC"], utc=True, format="mixed")
+    t = (tt - tt.min()).dt.total_seconds()                  # true seconds, whatever the storage unit
+    for _, g in src.assign(t=t).groupby(["station", "phase"]):
+        assert (np.diff(np.sort(g["t"].values)) > s.dedup_s).all(), "each arrival once"
+    merged = _stations_per_event(cats, label).median()
+    assert all(merged >= _stations_per_event(cats, m).median() for m in names)
+    rep = json.loads((cats / label / "merge_report.json").read_text())
+    assert rep["arrivals"] == len(src) and set(rep["picks_per_picker"]) == set(names)
+
+
+def test_by_default_nothing_is_merged(tmp_path):
+    st, co, path = _picks(tmp_path)
+    s, out = _run(tmp_path, "plain", st, co, path)
+    assert not any("MERGED" in p.name for p in (out / "cat" / "catalogues").iterdir())
+    assert list((out / "ev").glob("catalogue_CONSENSUS_*")), "the consensus as before"
+
+
+def test_a_consensus_of_one_is_a_merge_never_a_consensus(tmp_path):
+    st, co, path = _picks(tmp_path)
+    s, out = _run(tmp_path, "one", st, co, path, consensus_pickers=["EQT", "PhaseNet"], consensus_min=1)
+    assert (out / "cat" / "catalogues" / "MERGED_EQT+PhaseNet").is_dir(), "the old setting becomes a merge"
+    assert not list((out / "ev").glob("catalogue_CONSENSUS_*")), "a consensus needs at least 2 pickers to agree"
+
+
+
+def test_merge_controls_and_the_agreement_report(tmp_path):
+    import pytest
+    from types import SimpleNamespace
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench.gui.main_window import MainWindow
+    st, co, path = _picks(tmp_path)
+    win = MainWindow()
+    ev = win.events_page
+    ev.source.addItem("run", str(path))
+    ev.source.setCurrentIndex(ev.source.count() - 1)
+    ev._source_changed()
+    assert list(ev.merge_boxes) == ["EQT", "PhaseNet", "VolPick"] and ev.cons_min.minimum() == 2
+    ev.project = type("P", (), {"settings": {}, "save": lambda self: None})()
+    ev.write_merged.setChecked(True)
+    ev.merge_boxes["EQT"].setChecked(False)
+    ev.merge_rule.setCurrentIndex(ev.merge_rule.findData("confidence"))
+    ev._edited()
+    s = ev.settings
+    assert s.write_merged and s.merged_pickers == ["PhaseNet", "VolPick"] and s.merge_rule == "confidence"
+    ev.project = None
+    _, out = _run(tmp_path, "proj", st, co, path, write_merged=True, merged_pickers=["PhaseNet", "VolPick"])
+    (out / "05_catalogue").mkdir()
+    (out / "cat" / "catalogues").rename(out / "05_catalogue" / "catalogues")
+    ag = win.agreement_page
+    ag.project = SimpleNamespace(dir=out)
+    ag.show_merge()
+    t = ag.merge_note.text()
+    assert "MERGED_PhaseNet+VolPick" in t and "arrivals" in t and "Median stations per event" in t and "<b>merged</b>" in t
+    ag.project = None
+    win.close()
+    app.processEvents()

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.0rc19
+
+- Merge, separate from the consensus (Events page, Catalogues to write > Merged): every arrival that any ticked
+  picker saw, each once, merged before grouping, so events are seen on more stations. Two picks of one station and
+  phase within Merge duplicates within are one arrival (non-maximum suppression, so no arrival is kept twice); the
+  pick kept is from the pickers measured against manual picks first, the more accurate first, then the higher
+  confidence (or the higher confidence only). The merged picks go through Build events as one more picker
+  (MERGED_...), with the same grouping, checks, files and exports; its margins are the largest of the merged
+  pickers' measured margins. merge_sources.csv records each kept pick's picker, why it was kept and what it replaced;
+  merge_report.json and the run card give the counts. On Bolshe-Bannye, merging PhaseNet and VolPick found 23 of the
+  analyst's 43 events, against 15 and 20 for each alone.
+- The consensus needs at least 2 pickers to agree; a saved "confirmed by at least 1" (the old merge) is read as a
+  merge, never as a consensus.
+- The Agreement page shows each merged catalogue: the arrivals, who saw them, and events and stations per event
+  against each merged picker on its own.
+- Add-ons: Python files in the plugins folder of this computer's settings add entries to the Tools menu; one that
+  fails is listed and skipped, never stopping the program.
+
 ## 1.0.0rc18
 
 - Fixed (found on a real project: 146 hours, 29 August 21:00 to 4 September 22:00, marked done in one minute with

@@ -60,7 +60,8 @@ class EventsPage(QWidget):
         crow = QHBoxLayout()
         self.write_hq = QCheckBox("HQ catalogues")
         self.write_cons = QCheckBox("Consensus")
-        for w in (self.write_hq, self.write_cons):
+        self.write_merged = QCheckBox("Merged")
+        for w in (self.write_hq, self.write_cons, self.write_merged):
             crow.addWidget(w)
             w.toggled.connect(self._edited)
         crow.addStretch(1)
@@ -73,15 +74,30 @@ class EventsPage(QWidget):
         self.cons_lay.setContentsMargins(0, 0, 0, 0)
         self.cons_boxes = {}
         self.cons_min = QSpinBox()
-        self.cons_min.setRange(1, 2)
+        self.cons_min.setRange(2, 2)
         self.cons_min.setPrefix("confirmed by at least ")
         self.cons_min.valueChanged.connect(self._edited)
         form.addRow("Consensus between", self.cons_row)
         form.addRow("", self.cons_min)
         form.addRow("", hint("A pick goes into the consensus when at least that many of the ticked pickers have a pick "
-                             "at the same station and phase within the merge tolerance; its time comes from the first "
-                             "ticked picker, in the order shown, that has it. 1 merges: every ticked picker's picks, "
-                             "each arrival once, false picks included, so compare it with each picker on its own."))
+                             "at the same station and phase within the matching tolerance; its time comes from the "
+                             "first ticked picker, in the order shown, that has it."))
+        self.merge_row = QWidget()
+        self.merge_lay = QHBoxLayout(self.merge_row)
+        self.merge_lay.setContentsMargins(0, 0, 0, 0)
+        self.merge_boxes = {}
+        self.merge_rule = QComboBox()
+        self.merge_rule.addItem("Measured accuracy first, then the higher confidence", "accuracy")
+        self.merge_rule.addItem("The higher confidence only", "confidence")
+        self.merge_rule.currentIndexChanged.connect(self._edited)
+        form.addRow("Merge", self.merge_row)
+        form.addRow("", self.merge_rule)
+        form.addRow("", hint("Every arrival any ticked picker saw, each once, merged before grouping, so events are "
+                             "seen on more stations; false picks of every picker come too, so compare it with each "
+                             "picker and with the chance test. Two picks of one station and phase within Merge "
+                             "duplicates within are one arrival; the pick kept is from the pickers measured against "
+                             "manual picks first, the more accurate first, then the higher confidence. Each kept pick's "
+                             "picker is recorded in merge_sources.csv."))
         self.dedup = dspin(0, 10, 1.0, 0.1, 1, " s")
         self.mode = QComboBox()
         self.mode.addItem("From the station geometry", "array")
@@ -349,6 +365,10 @@ class EventsPage(QWidget):
             self.cons_lay.removeWidget(b)
             b.setParent(None)
         self.cons_boxes = {}
+        for b in self.merge_boxes.values():
+            self.merge_lay.removeWidget(b)
+            b.setParent(None)
+        self.merge_boxes = {}
         path = self.source.currentData()
         if path:
             try:
@@ -365,6 +385,11 @@ class EventsPage(QWidget):
                     cc.toggled.connect(self._edited)
                     self.cons_lay.addWidget(cc)
                     self.cons_boxes[m] = cc
+                    mc = QCheckBox(m)
+                    mc.setChecked(not self.settings.merged_pickers or m in self.settings.merged_pickers)
+                    mc.toggled.connect(self._edited)
+                    self.merge_lay.addWidget(mc)
+                    self.merge_boxes[m] = mc
             except Exception:
                 pass
         self._show_geometry()
@@ -530,7 +555,9 @@ class EventsPage(QWidget):
         self._show_picker_margins()
         self.write_hq.setChecked(s.write_hq)
         self.write_cons.setChecked(s.write_consensus)
-        self.cons_min.setRange(1, max(2, len(s.consensus_pickers) or 2))
+        self.write_merged.setChecked(s.write_merged)
+        self.merge_rule.setCurrentIndex(max(self.merge_rule.findData(s.merge_rule), 0))
+        self.cons_min.setRange(2, max(2, len(s.consensus_pickers) or 2))
         self.cons_min.setValue(s.consensus_min)
         self.terms_path.setText(getattr(s, "station_terms_file", "") or "")
         self.arr_min.setValue(s.array_min_stations)
@@ -610,10 +637,14 @@ class EventsPage(QWidget):
         s.hypo_filter = self.hypo_mode.currentData() or "flag"
         s.hypo_confidence = self.hypo_conf.value()
         s.write_hq, s.write_consensus = self.write_hq.isChecked(), self.write_cons.isChecked()
+        s.write_merged, s.merge_rule = self.write_merged.isChecked(), self.merge_rule.currentData() or "accuracy"
+        if self.merge_boxes:
+            chosen = [m for m, b in self.merge_boxes.items() if b.isChecked()]
+            s.merged_pickers = [] if len(chosen) == len(self.merge_boxes) else chosen
         if self.cons_boxes:
             s.consensus_pickers = [m for m, b in self.cons_boxes.items() if b.isChecked()]
             self.cons_min.blockSignals(True)
-            self.cons_min.setRange(1, max(2, len(s.consensus_pickers)))
+            self.cons_min.setRange(2, max(2, len(s.consensus_pickers)))
             self.cons_min.blockSignals(False)
         s.consensus_min = self.cons_min.value()
         if self.picker_boxes:

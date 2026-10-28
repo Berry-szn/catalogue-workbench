@@ -95,7 +95,10 @@ class AssocSettings:
     write_hq: bool = True               # the HQ catalogues (each picker's and the consensus's)
     write_consensus: bool = True        # the consensus catalogue
     consensus_pickers: list = field(default_factory=list)   # in order of priority; empty: EQTransformer, PhaseNet
-    consensus_min: int = 2              # a pick needs a matching pick from at least this many of them; 1 merges
+    consensus_min: int = 2              # a pick needs a matching pick from at least this many of them (2 or more)
+    write_merged: bool = False          # the merged catalogue: every arrival any chosen picker saw, once
+    merged_pickers: list = field(default_factory=list)      # empty: every picker of the run
+    merge_rule: str = "accuracy"        # accuracy: the picker measured more accurate, else confidence; confidence
     hypo_confidence: float = 0.99       # the hypocentre test's confidence level, a stated choice
 
     @classmethod
@@ -106,6 +109,11 @@ class AssocSettings:
             for k in ("vp_min", "vs_min", "vp_max", "km_per_s", "s_window_s", "pick_error_s", "velocity_source",
                       "resolved"):
                 d.pop(k, None)
+        if int(d.get("consensus_min", 2) or 2) < 2:
+            # Saved when "confirmed by at least 1" meant a merge: it is a merge now, kept apart from the consensus.
+            d["write_merged"] = bool(d.get("write_consensus", True))
+            d["merged_pickers"] = list(d.get("consensus_pickers") or [])
+            d["write_consensus"], d["consensus_min"] = False, 2
         return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
 
     def to_json(self):
@@ -666,6 +674,31 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
             f"Station terms applied from {s.station_terms_file}: {len(terms)} significant terms, the largest "
             f"{big[1]:+.3f} s ({big[0][0]} {big[0][1]}); grouping and the checks use corrected times, the catalogue "
             f"files the observed times."]
+    # The merged picks join the run as one more picker, so they get exactly the same grouping, checks and files.
+    merged_label, merge_rep, merge_src = None, None, None
+    if getattr(s, "write_merged", False):
+        mnames = [m for m in (s.merged_pickers or sorted(df["model"].unique())) if m in set(df["model"])]
+        if len(mnames) >= 2:
+            from .merge import by_picker_margins, measured_errors, merge_picks, report_text
+            say(f"Merging the picks of {', '.join(mnames)}")
+            keep, merge_src, merge_rep = merge_picks(df[df["model"].isin(mnames)], s.dedup_s, s.merge_rule,
+                                                    measured_errors(s, mnames))
+            merged_label = "MERGED_" + "+".join(mnames)
+            margins = by_picker_margins(s, mnames)
+            if margins:
+                s = type(s).from_json({**s.to_json(), "picker_margins": {**(s.picker_margins or {}),
+                                                                         merged_label: margins}})
+            add = df.loc[keep].copy()
+            add["model"] = merged_label
+            if terms:
+                addc = dfc.loc[keep].copy()
+                addc["model"] = merged_label
+                dfc = pd.concat([dfc, addc])
+            df = pd.concat([df, add])
+            if not terms:
+                dfc = df
+            inputs = dict(inputs or {})
+            inputs["derived"] = list(inputs.get("derived", [])) + [f"Merged ({merged_label}): " + report_text(merge_rep)]
     tiers, raw, summaries = [], {}, []
     dist = {}
     if coords:
@@ -692,7 +725,7 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
     for model in sorted(df["model"].unique()):
         if stop and stop.is_set():
             break
-        if s.pickers and model not in s.pickers:
+        if s.pickers and model not in s.pickers and model != merged_label:
             continue
         mdf = df[df["model"] == model]
         mdfc = dfc[dfc["model"] == model]
@@ -728,7 +761,7 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
     eqt = next((m for m in raw if m.startswith("EQT")), None)
     pnt = next((m for m in raw if m.startswith("PhaseNet") and "-own-" not in m), None)
     names = [m for m in (s.consensus_pickers or [eqt, pnt]) if m in raw]
-    if s.write_consensus and len(names) >= 2 and 1 <= s.consensus_min <= len(names) and not (stop and stop.is_set()):
+    if s.write_consensus and len(names) >= 2 and 2 <= s.consensus_min <= len(names) and not (stop and stop.is_set()):
         say(f"Building the consensus: picks confirmed by at least {s.consensus_min} of {', '.join(names)}"
             if s.consensus_min > 1 else f"Merging the picks of {', '.join(names)}")
         agreed, n_all, n_agreed = consensus_n(
@@ -744,6 +777,17 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
              f"{s.match_s:g} s; times from the first of them with the pick") if s.consensus_min > 1 else
             (f"merged: the picks of {', '.join(names)}, each arrival kept once ({n_agreed:,} of {n_all:,} picks), from "
              f"the first of them with the pick; not confirmed by more than one picker"))
+    if merged_label and merge_src is not None:
+        import json as _json
+        for folder in [out_dir] + ([os.path.join(str(catalogue_dir), "catalogues", merged_label)] if catalogue_dir else []):
+            if os.path.isdir(folder):
+                merge_src.assign(time_UTC=pd.to_datetime(merge_src["epoch"], unit="s", utc=True).dt.strftime(
+                    "%Y-%m-%dT%H:%M:%S.%f")).drop(columns="epoch").to_csv(
+                    os.path.join(folder, f"merge_sources_{merged_label}.csv" if folder == out_dir else "merge_sources.csv"),
+                    index=False)
+                with open(os.path.join(folder, "merge_report.json" if folder != out_dir else
+                                       f"merge_report_{merged_label}.json"), "w", encoding="utf-8") as fh:
+                    _json.dump({**merge_rep, "label": merged_label}, fh, indent=1)
     pd.DataFrame([{k: v for k, v in t.items() if k != "types"} | {f"n_{k}": v for k, v in t["types"].items()}
                   for t in tiers]).to_csv(os.path.join(out_dir, "tiers_summary.csv"), index=False)
     if catalogue_dir:
