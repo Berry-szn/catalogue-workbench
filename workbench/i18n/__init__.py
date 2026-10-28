@@ -12,6 +12,7 @@ from pathlib import Path
 
 LANGUAGES = {"en": "English", "ru": "Русский"}
 _table, _patterns, _lang = {}, [], "en"
+_installed = False
 
 
 def load(lang):
@@ -48,9 +49,12 @@ def language():
 
 
 def install():
-    """Wrap the functions that put text on screen. Call once, after load(), before the windows are built."""
-    if _lang == "en":
+    """Wrap the functions that put text on screen, once. In English the wrappers pass text through unchanged, so
+    the language can be switched while the program runs."""
+    global _installed
+    if _installed:
         return
+    _installed = True
     from PySide6.QtGui import QAction
     from PySide6.QtWidgets import (QAbstractButton, QComboBox, QGroupBox, QLabel, QLineEdit, QMenu, QMessageBox,
                                    QStatusBar, QTabWidget, QWidget)

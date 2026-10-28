@@ -126,3 +126,29 @@ def main():
         from .help_page import first_run
         first_run(window)
     sys.exit(app.exec())
+
+
+_windows = []
+
+
+def reload_window(old):
+    """The window again, in the language now saved, with the same project open: a language switch without a new
+    process."""
+    from .. import features as FT
+    from .. import i18n
+    from .main_window import MainWindow
+    i18n.load(FT.load_appearance().get("language", "en"))
+    i18n.install()
+    new = MainWindow()
+    i18n.translate_tree(new)
+    new.resize(old.size())
+    new.move(old.pos())
+    project = old.project.dir if old.project is not None else None
+    old.hide()
+    old.close()
+    old.deleteLater()
+    new.show()
+    _windows[:] = [new]
+    if project is not None:
+        new.start_page.open_results_folder(str(project))
+    return new

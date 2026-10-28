@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.2
+
+From use on Mutnovsky:
+- Fixed: Settings > Language did not switch. It now switches inside the running program: the window is built again
+  in the chosen language with the same project open, with no restart for the system to block.
+- The Events page comes in five numbered sections, in the order the work is done: picks, velocity model, grouping,
+  checks, and the catalogues to write. The high-quality subset, the consensus and the merge each have their own box,
+  ticked in its title, with their settings inside. Only the layout changed: a test loads settings into the page and
+  reads them back unchanged.
+- Each Build events moves the previous run's files into 05_catalogue/previous/<date and time>, so the folders hold
+  one run, the one the run card describes; before, files of an earlier run that the new one did not write stayed
+  beside it. Project > Clear results moves chosen results (pick runs, events, located events, earlier runs) into
+  _cleared; nothing is deleted.
+- The hypocentre check can be switched off; each event then says "not run: switched off", and the pages and the
+  export say so instead of reporting failures.
+- Stations with picks but no coordinates are named in a warning under Settings and in the run card, with what they
+  affect (the window, the pair limits, the array and hypocentre checks, locating). An event with too few stations
+  with coordinates is reported as such, not as "0 tested".
+- Only the warning lines under Settings are red; the arithmetic is grey.
+
 ## 1.0.1
 
 Fixed after an internal audit (every file of a merged Build events on Bolshe-Bannye checked against every other:

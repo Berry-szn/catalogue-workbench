@@ -42,7 +42,10 @@ def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None, nonlin
     # HypoDD: events with one source, from that origin, without the picks the check removed
     ok = ev[ev["hypo_check"].fillna("").str.startswith("consistent") & ev["hypo_lat"].notna()] if "hypo_check" in ev else ev.iloc[0:0]
     if "hypo_check" not in ev:
-        why_none = "this catalogue was built with an earlier version, without the hypocentre check: build the events again"
+        why_none = ("no hypocentre check in this catalogue (switched off, or built by an earlier version): build the "
+                    "events again with the check on")
+    elif len(ev) and ev["hypo_check"].fillna("").str.startswith("not run").all():
+        why_none = "the hypocentre check was switched off: build the events again with it on"
     elif not len(ok):
         why_none = "no event passed the hypocentre check"
     else:

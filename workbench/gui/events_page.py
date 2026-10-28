@@ -48,8 +48,15 @@ class EventsPage(QWidget):
         left = QWidget()
         ll = QVBoxLayout(left)
         ll.setContentsMargins(0, 0, 8, 0)
-        box = QGroupBox("Settings")
-        form = QFormLayout(box)
+        def section(title, add=True):
+            g = QGroupBox(title)
+            f = QFormLayout(g)
+            if add:
+                ll.addWidget(g)
+            return g, f
+
+        # 1 Picks
+        _, form = section("1  Picks")
         self.source = QComboBox()
         form.addRow("Picks", self.source)
         self.picker_row = QWidget()
@@ -57,47 +64,6 @@ class EventsPage(QWidget):
         self.picker_lay.setContentsMargins(0, 0, 0, 0)
         self.picker_boxes = {}
         form.addRow("Build events for", self.picker_row)
-        crow = QHBoxLayout()
-        self.write_hq = QCheckBox("HQ catalogues")
-        self.write_cons = QCheckBox("Consensus")
-        self.write_merged = QCheckBox("Merged")
-        for w in (self.write_hq, self.write_cons, self.write_merged):
-            crow.addWidget(w)
-            w.toggled.connect(self._edited)
-        crow.addStretch(1)
-        cw = QWidget()
-        crow.setContentsMargins(0, 0, 0, 0)
-        cw.setLayout(crow)
-        form.addRow("Catalogues to write", cw)
-        self.cons_row = QWidget()
-        self.cons_lay = QHBoxLayout(self.cons_row)
-        self.cons_lay.setContentsMargins(0, 0, 0, 0)
-        self.cons_boxes = {}
-        self.cons_min = QSpinBox()
-        self.cons_min.setRange(2, 2)
-        self.cons_min.setPrefix("confirmed by at least ")
-        self.cons_min.valueChanged.connect(self._edited)
-        form.addRow("Consensus between", self.cons_row)
-        form.addRow("", self.cons_min)
-        form.addRow("", hint("A pick goes into the consensus when at least that many of the ticked pickers have a pick "
-                             "at the same station and phase within the matching tolerance; its time comes from the "
-                             "first ticked picker, in the order shown, that has it."))
-        self.merge_row = QWidget()
-        self.merge_lay = QHBoxLayout(self.merge_row)
-        self.merge_lay.setContentsMargins(0, 0, 0, 0)
-        self.merge_boxes = {}
-        self.merge_rule = QComboBox()
-        self.merge_rule.addItem("Measured accuracy first, then the higher confidence", "accuracy")
-        self.merge_rule.addItem("The higher confidence only", "confidence")
-        self.merge_rule.currentIndexChanged.connect(self._edited)
-        form.addRow("Merge", self.merge_row)
-        form.addRow("", self.merge_rule)
-        form.addRow("", hint("Every arrival any ticked picker saw, each once, merged before grouping, so events are "
-                             "seen on more stations; false picks of every picker come too, so compare it with each "
-                             "picker and with the chance test. Two picks of one station and phase within Merge "
-                             "duplicates within are one arrival; the pick kept is from the pickers measured against "
-                             "manual picks first, the more accurate first, then the higher confidence. Each kept pick's "
-                             "picker is recorded in merge_sources.csv."))
         self.dedup = dspin(0, 10, 1.0, 0.1, 1, " s")
         self.mode = QComboBox()
         self.mode.addItem("From the station geometry", "array")
@@ -117,9 +83,8 @@ class EventsPage(QWidget):
         self.min_sta = ispin(2, 50, 3)
         self.min_ph = ispin(2, 100, 3)
         self.min_s = ispin(0, 50, 1)
-        form.addRow("Merge duplicates within", self.dedup)
-        form.addRow("Event window", self.mode)
-        form.addRow("Fixed window", self.coinc)
+        # 2 Velocity model
+        _, form = section("2  Velocity model")
         mrow = QHBoxLayout()
         mrow.addWidget(self.model, 1)
         mrow.addWidget(self.model_btn)
@@ -132,6 +97,11 @@ class EventsPage(QWidget):
         form.addRow("", hint("Representative velocities turn S minus P into distance and widen the S search. Averaging "
                              "the whole crust suits deep or regional events; shallow local events sample only the top "
                              "few kilometres, so give that depth, or state the velocities."))
+        # 3 Grouping
+        _, form = section("3  Grouping picks into events")
+        form.addRow("Merge duplicates within", self.dedup)
+        form.addRow("Event window", self.mode)
+        form.addRow("Fixed window", self.coinc)
         form.addRow("", self.pairwise)
         self.sp_test = QCheckBox("Drop an S pick whose S minus P no single source could give")
         form.addRow("", self.sp_test)
@@ -158,23 +128,62 @@ class EventsPage(QWidget):
         form.addRow("", self.classes)
         form.addRow("", hint("Name and upper S minus P limit in seconds, the last with no limit, e.g. "
                              "local 5, regional 25, far"))
-        self.match = dspin(0.1, 10, 2.0, 0.1, 1, " s")
-        form.addRow("Consensus: agree within", self.match)
+        # 5 Catalogues to write: each in its own box, ticked in its title (placed after the checks, below)
+        self.each_box, ef = section("5  Catalogues to write", add=False)
+        ef.addRow("", hint("Each picker ticked under Build events for gets its own catalogue, always. The boxes "
+                           "below add more; each is written only when its title is ticked."))
+        self.write_hq, hf = section("High-quality subset (HQ)", add=False)
         self.hq_types = QLineEdit()
         self.hq_sta = ispin(2, 50, 4)
         self.hq_ph = ispin(2, 100, 5)
-        form.addRow("HQ: types", self.hq_types)
-        form.addRow("HQ: minimum stations", self.hq_sta)
-        form.addRow("HQ: minimum picks", self.hq_ph)
         self.hq_pairs = ispin(0, 50, 3)
         self.hq_pconf = dspin(0.0, 1.0, 0.5, 0.05, 2)
         self.hq_geo = QCheckBox("HQ events must pass both geometric limits")
-        form.addRow("HQ: stations with P and S", self.hq_pairs)
-        form.addRow("HQ: mean P confidence", self.hq_pconf)
-        form.addRow("", self.hq_geo)
-        ll.addWidget(box)
+        hf.addRow("Types", self.hq_types)
+        hf.addRow("Minimum stations", self.hq_sta)
+        hf.addRow("Minimum picks", self.hq_ph)
+        hf.addRow("Stations with P and S", self.hq_pairs)
+        hf.addRow("Mean P confidence", self.hq_pconf)
+        hf.addRow("", self.hq_geo)
+        self.write_cons, cf = section("Consensus: arrivals that pickers agree on", add=False)
+        self.cons_row = QWidget()
+        self.cons_lay = QHBoxLayout(self.cons_row)
+        self.cons_lay.setContentsMargins(0, 0, 0, 0)
+        self.cons_boxes = {}
+        self.cons_min = QSpinBox()
+        self.cons_min.setRange(2, 2)
+        self.cons_min.setPrefix("confirmed by at least ")
+        self.cons_min.valueChanged.connect(self._edited)
+        self.match = dspin(0.1, 10, 2.0, 0.1, 1, " s")
+        cf.addRow("Pickers", self.cons_row)
+        cf.addRow("", self.cons_min)
+        cf.addRow("Agree within", self.match)
+        cf.addRow("", hint("A pick goes into the consensus when at least that many of the ticked pickers have a pick "
+                           "at the same station and phase within the matching tolerance; its time comes from the "
+                           "first ticked picker, in the order shown, that has it."))
+        self.write_merged, mf = section("Merge: every arrival any ticked picker saw, once", add=False)
+        self.merge_row = QWidget()
+        self.merge_lay = QHBoxLayout(self.merge_row)
+        self.merge_lay.setContentsMargins(0, 0, 0, 0)
+        self.merge_boxes = {}
+        self.merge_rule = QComboBox()
+        self.merge_rule.addItem("Measured accuracy first, then the higher confidence", "accuracy")
+        self.merge_rule.addItem("The higher confidence only", "confidence")
+        self.merge_rule.currentIndexChanged.connect(self._edited)
+        mf.addRow("Pickers", self.merge_row)
+        mf.addRow("Rule", self.merge_rule)
+        mf.addRow("", hint("Every arrival any ticked picker saw, each once, merged before grouping, so events are "
+                           "seen on more stations; false picks of every picker come too, so compare it with each "
+                           "picker and with the chance test. Two picks of one station and phase within Merge "
+                           "duplicates within are one arrival; the pick kept is from the pickers measured against "
+                           "manual picks first, the more accurate first, then the higher confidence. Each kept pick's "
+                           "picker is recorded in merge_sources.csv."))
+        for g in (self.write_hq, self.write_cons, self.write_merged):
+            g.setCheckable(True)
+            g.toggled.connect(self._edited)
+            ef.addRow(g)
 
-        gbox = QGroupBox("Geometric consistency, flagged on every event")
+        gbox = QGroupBox("4  Checks on every event")
         gl = QFormLayout(gbox)
         self.e_p = dspin(0, 5, 0.47, 0.01, 2, " s")
         self.e_sp = dspin(0, 10, 1.51, 0.01, 2, " s")
@@ -202,6 +211,7 @@ class EventsPage(QWidget):
         self.hypo_mode = QComboBox()
         self.hypo_mode.addItem("Flag events that no single source fits", "flag")
         self.hypo_mode.addItem("Remove events that no single source fits, and misfitting picks", "remove")
+        self.hypo_mode.addItem("Off: not run", "off")
         self.hypo_conf = dspin(0.5, 0.999, 0.99, 0.01, 3)
         gl.addRow("Hypocentre check", self.hypo_mode)
         gl.addRow("Hypocentre check: confidence", self.hypo_conf)
@@ -218,6 +228,7 @@ class EventsPage(QWidget):
                            "1.51 s, from a comparison with manual picks on another network; measure your own with "
                            "Project > Compare with manual picks. The run card states where they came from."))
         ll.addWidget(gbox)
+        ll.addWidget(self.each_box)
         # Optional feature: station terms. Hidden, and never applied, unless switched on.
         self.terms_box = QGroupBox("Station terms (optional feature)")
         tl = QFormLayout(self.terms_box)
@@ -462,7 +473,11 @@ class EventsPage(QWidget):
         if self.project is None:
             return
         r, lines = self.resolved()
-        self.geometry_note.setText("\n".join(lines))
+        import html as _html
+        self.geometry_note.setTextFormat(Qt.RichText)
+        self.geometry_note.setText("<br>".join(
+            f"<span style='color:#A61B1B'><b>{_html.escape(ln)}</b></span>" if ln.startswith("WARNING")
+            else f"<span style='color:#5B6670'>{_html.escape(ln)}</span>" for ln in lines))
         win = "a window set by the station geometry" if r.window_mode == "array" else f"a fixed {r.coinc_s:g} s window"
         self.header.setText(
             f"Picks become events: P picks from at least {r.min_sta} stations inside {win} make an event; each "
@@ -470,8 +485,7 @@ class EventsPage(QWidget):
             f"single source could give is dropped. Events are typed by the median S minus P. The catalogue for "
             f"READ_autopick and LOTOS goes to 05_catalogue in the results folder. Every number here comes from "
             f"the lines under Settings.")
-        self.geometry_note.setStyleSheet("color: #A61B1B" if (r.reference_warning or r.s_window_warning
-                                                               or not self.coords) else "")
+
 
     def _fill_model(self):
         from ..locate import VELOCITY_PRESETS
@@ -902,7 +916,12 @@ class EventsPage(QWidget):
         try:
             for r in pd.read_csv(path).to_dict("records"):
                 bits = []
-                if val(r, "hypo_tested_ALL") is not None:
+                if val(r, "hypo_off_ALL"):
+                    bits.append("hypocentre: switched off")
+                elif val(r, "hypo_tested_ALL") == 0 and (val(r, "hypo_too_few_ALL") or 0) > 0:
+                    bits.append(f"hypocentre: none tested ({int(val(r, 'hypo_too_few_ALL'))} events with too few "
+                                f"stations with coordinates; see the warning under Settings)")
+                elif val(r, "hypo_tested_ALL") is not None:
                     bits.append(f"hypocentre: {int(val(r, 'hypo_tested_ALL'))} tested, "
                                 f"{100 * (val(r, 'share_hypo_no_single_source_ALL') or 0):.0f} per cent fit no single source")
                 if val(r, "wadati_judged_ALL") is not None:
@@ -919,8 +938,8 @@ class EventsPage(QWidget):
             return
         self.checks_text.setText("Checks on every event (05_catalogue/summary.csv; each event's verdicts are in its "
                                  "events file):<br>" + "<br>".join(rows) +
-                                 ("<br>This catalogue was built with an earlier version: build the events again for "
-                                  "the hypocentre and Wadati checks." if old else ""))
+                                 ("<br>No hypocentre check in this catalogue: it was switched off, or the catalogue "
+                                  "was built by an earlier version (build the events again)." if old else ""))
 
     def show_results(self):
         self._show_checks()

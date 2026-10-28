@@ -130,6 +130,14 @@ def resolve(s, model=None, name="", coords=None, stations=None):
                  + ("as stated." if stated_rep else f"{ms['rep_text']}."))
     lines.append(f"Distance = S minus P x {vp_rep:.2f} x {vs_rep:.2f} / ({vp_rep:.2f} - {vs_rep:.2f}) = S minus P x "
                  f"{r.km_per_s:.2f} km/s.")
+    if coords and stations is not None:
+        missing = sorted(set(stations) - set(coords))
+        if missing:
+            n_all, n_with = len(set(stations)), len(set(stations) & set(coords))
+            lines.insert(0, f"WARNING: only {n_with} of the {n_all} stations with picks have coordinates in the station "
+                            f"file (without: {', '.join(missing[:8])}{', ...' if len(missing) > 8 else ''}). The event "
+                            f"window, the pair limits, the array and hypocentre checks and locating use those {n_with} "
+                            f"only. Add the others to the station file.")
     px = pair_extremes(coords, stations) if coords else None
     if px:
         a, b, dmax = px["far"]

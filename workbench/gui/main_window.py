@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
         self.act_open = QAction("Open project...", self, shortcut=QKeySequence.Open,
                                 triggered=lambda: (self.show_start(), self.start_page.choose_existing()))
         self.act_close = QAction("Close project", self, triggered=self.close_project)
+        self.act_clear = QAction("Clear results...", self, triggered=self.clear_results)
         self.act_stations = QAction("Choose station file...", self, triggered=self.choose_station_file)
         self.act_columns = QAction("Station file columns...", self, triggered=self.edit_columns)
         self.act_elev = QAction("Station elevation unit...", self, triggered=self.edit_elevation_unit)
@@ -109,7 +110,7 @@ class MainWindow(QMainWindow):
         self.act_folders = QAction("Folders to read...", self, triggered=self.edit_folders)
         self.act_rebuild = QAction("Rebuild inventory", self, triggered=lambda: self.start_scan(True))
         self.act_reveal = QAction("Show the results folder", self, triggered=self.reveal)
-        for a in (self.act_new, self.act_open, self.act_close):
+        for a in (self.act_new, self.act_open, self.act_close, self.act_clear):
             m.addAction(a)
         m.addSeparator()
         for a in (self.act_stations, self.act_columns, self.act_elev, self.act_folders, self.act_rebuild, self.act_manual,
@@ -142,7 +143,8 @@ class MainWindow(QMainWindow):
 
     def _project_actions(self, on):
         for a in (self.act_stations, self.act_columns, self.act_elev, self.act_folders, self.act_rebuild,
-                  self.act_manual, self.act_calib, self.act_reveal, self.act_bench, self.act_close):
+                  self.act_manual, self.act_calib, self.act_reveal, self.act_bench, self.act_close,
+                  self.act_clear):
             a.setEnabled(on)
 
     def _build_body(self):
@@ -953,27 +955,35 @@ class MainWindow(QMainWindow):
         a["language"] = choice
         FT.save_appearance(a)
         if choice != now:
-            self.statusBar().showMessage("Applied at the next start. / Будет применено при следующем запуске.", 20000)
+            self.statusBar().showMessage("Language chosen. / Язык выбран.", 20000)
             if not getattr(self, "_testing", False):
                 ans = QMessageBox.question(self, "Language / Язык",
-                                           "Restart now to switch the language?\n"
-                                           "Перезапустить сейчас, чтобы сменить язык?")
+                                           "Switch the language now?\nСменить язык сейчас?")
                 if ans == QMessageBox.Yes:
                     self.restart()
         return choice
 
-    def restart(self):
-        """Start a new copy of the program, then close this one (refused while a job is running)."""
-        import sys
-        from PySide6.QtCore import QProcess
-        from PySide6.QtWidgets import QApplication
+    def clear_results(self):
+        from .clear_dialog import ClearDialog
+        if self.project is None:
+            QMessageBox.information(self, "No project", "Open a project first.")
+            return None
         if self.busy():
             QMessageBox.information(self, "A job is running", "Wait for the current job to finish.")
-            return False
-        args = sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv
-        QProcess.startDetached(sys.executable, args)
-        QApplication.quit()
-        return True
+            return None
+        self.clear_dialog = ClearDialog(self)
+        self.clear_dialog.show()
+        return self.clear_dialog
+
+    def restart(self):
+        """Switch the language inside the running program: the window is built again in the chosen language and
+        the open project reopened (refused while a job is running). No new process, so nothing can block it."""
+        if self.busy():
+            QMessageBox.information(self, "A job is running", "Wait for the current job to finish, then choose the "
+                                    "language again.")
+            return None
+        from .app import reload_window
+        return reload_window(self)
 
     def edit_background(self):
         from .background_dialog import BackgroundDialog

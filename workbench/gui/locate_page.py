@@ -558,7 +558,13 @@ class LocatePage(QWidget):
         ev = pd.read_csv(self._catalogue_dir() / name / f"events_{name}.csv", dtype={"event_id": str})
         if "hypo_lat" not in ev:
             self.summary.setText(f"{name}: no positions.")
-            self.map.blank("This catalogue was built with an earlier version: build the events again for positions.")
+            self.map.blank("No hypocentre check in this catalogue (switched off, or built by an earlier version): "
+                           "build the events again with the check on for positions.")
+            return
+        if "hypo_check" in ev and len(ev) and ev["hypo_check"].fillna("").str.startswith("not run").all():
+            self.summary.setText(f"{name}: no positions.")
+            self.map.blank("The hypocentre check was switched off for this catalogue: build the events again with "
+                           "it on for positions.")
             return
         has = ev[ev["hypo_lat"].notna()]
         fits = has["hypo_check"].fillna("").str.startswith("consistent") if "hypo_check" in has else has["hypo_lat"].notna()

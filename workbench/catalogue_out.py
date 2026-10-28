@@ -218,8 +218,10 @@ def write_picker(root, picker, events, picks_in, unused, dist, g, h, km_per_s, b
                                                           if len(judged) else None)
     if len(rdf) and "hypo_check" in rdf:
         hcol = rdf["hypo_check"].fillna("")
-        tested = hcol.map(lambda t: bool(t) and not t.startswith("too few"))
+        tested = hcol.map(lambda t: bool(t) and not t.startswith("too few") and not t.startswith("not run"))
         summary["hypo_tested_ALL"] = int(tested.sum())
+        summary["hypo_off_ALL"] = bool(len(hcol) and hcol.str.startswith("not run").all())
+        summary["hypo_too_few_ALL"] = int(hcol.str.startswith("too few").sum())
         summary["share_hypo_no_single_source_ALL"] = (round(float(hcol[tested].str.startswith("no single").mean()), 3)
                                                       if tested.any() else None)
         summary["share_hypo_after_removing_picks_ALL"] = (round(float(hcol[tested].str.startswith("consistent after").mean()), 3)

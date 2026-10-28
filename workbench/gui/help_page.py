@@ -107,8 +107,14 @@ model.</p>""" + _rows([
                                                "Between two picks of one arrival: measured accuracy first, then "
                                                "confidence."),
         ("S minus P limit", "constant Vp/Vs", "Any velocity structure: looser, always valid."),
-        ("Hypocentre check", "flag", "Remove drops events no single source fits, and misfitting picks."),
+        ("Hypocentre check", "flag", "Remove drops events no single source fits, and misfitting picks; Off does "
+                                     "not run it, and each event then says so."),
     ]) + """
+<p>The settings come in five numbered sections, in the order the work is done: picks, velocity model, grouping,
+checks, and the catalogues to write. Each extra catalogue (high-quality subset, consensus, merge) has its own box,
+written only when its title is ticked. Each Build events first moves the previous run's files into
+05_catalogue/previous, so the folders hold one run, the one the run card describes. <b>Project &gt; Clear
+results</b> moves chosen results into _cleared; nothing is deleted.</p>
 <p><b>The array as a second witness.</b> Each event's P picks are fitted with a plane wave: apparent velocity,
 back azimuth and scatter. Beyond the distance where a plane fits within pick error, an event is flagged if its
 wavefront is slower than any P wave in the model, if its apparent velocity does not match a first P from the

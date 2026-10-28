@@ -657,6 +657,32 @@ def _sp_distance(model, s):
     return SPDistance(model, getattr(s, "moho_vp", 7.6))
 
 
+KEEP_IN_CATALOGUE = {"previous", "benchmark", "calibration"}      # not made by Build events
+
+
+def archive_previous(out_dir, catalogue_dir):
+    """Move everything the previous Build events wrote (03_events, and in 05_catalogue all but earlier runs and the
+    comparisons with manual picks) into 05_catalogue/previous/<date and time>, so the folders hold one run, the one
+    the run card describes. Nothing is deleted. Returns the folder, or None when there was nothing to move."""
+    import shutil
+    from datetime import datetime
+    if not catalogue_dir:
+        return None
+    items = []
+    if out_dir and os.path.isdir(out_dir):
+        items += [("03_events", os.path.join(out_dir, f)) for f in os.listdir(out_dir)]
+    if os.path.isdir(catalogue_dir):
+        items += [("", os.path.join(catalogue_dir, f)) for f in os.listdir(catalogue_dir) if f not in KEEP_IN_CATALOGUE]
+    if not items:
+        return None
+    dest = os.path.join(catalogue_dir, "previous", datetime.now().strftime("%Y-%m-%d_%H%M%S"))
+    for sub, path in items:
+        target = os.path.join(dest, sub) if sub else dest
+        os.makedirs(target, exist_ok=True)
+        shutil.move(path, os.path.join(target, os.path.basename(path)))
+    return dest
+
+
 def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catalogue_dir=None,
             stations_df=None, inputs=None, vmodel=None):
     """Every tier the notebooks build, and, with catalogue_dir, the catalogue in the fixed LOTOS and
@@ -664,6 +690,9 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
     from . import catalogue_out as CO
     s = ensure_resolved(s, coords)
     say = (lambda text: progress(text)) if progress else (lambda text: None)
+    moved = archive_previous(out_dir, catalogue_dir)
+    if moved:
+        say(f"The previous run's files were moved to {moved}")
     df = load_picks(picks_path)
     df["_row"] = np.arange(len(df))
     # Station terms: grouping and every check use the corrected times; the catalogue keeps the observed times.
@@ -721,7 +750,7 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
     h = {"min_stations": s.hq_min_stations, "min_phases": s.hq_min_phases, "min_pairs": s.hq_min_pairs,
          "min_p_conf": s.hq_min_p_conf, "geometric": s.hq_geometric}
     from . import hypocentre as _hypo
-    hctx = _hypo.setup(coords, s, vmodel or _REF) if coords else None
+    hctx = _hypo.setup(coords, s, vmodel or _REF) if coords and getattr(s, "hypo_filter", "flag") != "off" else None
     per_picker = {}
     for model in sorted(df["model"].unique()):
         if stop and stop.is_set():
@@ -747,6 +776,10 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
             ev = _hypo.fit_events(ev, hp, sp)
             if sp.hypo_filter == "remove":
                 ev = assign_ids(_hypo.apply_filter(ev, sp, unused))
+        elif getattr(sp, "hypo_filter", "flag") == "off":
+            for e in ev:                                  # said in the file: not run, rather than an empty column
+                e["_hypo"] = {**{c: None for c in _hypo.COLUMNS}, "hypo_picks_removed": "",
+                              "hypo_check": "not run: switched off"}
         if terms:                                        # back to the observed times for every file written
             for e in ev:
                 e["_picks"] = [(a, b, float(observed[r]), c) for (a, b, _t, c), r in zip(e["_picks"], e["_rows"])]
