@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0
+
+The first full release, after nineteen release candidates tested on real data from Bolshe-Bannye and Mutnovsky.
+- From a folder of raw MiniSEED to an earthquake catalogue in eight pages: Open (ten checks on the data), Prepare
+  (a plan, no copy), Pick (six pickers and your own weights, resuming correctly), Events (grouping with limits
+  derived from the station geometry and the velocity model, and four checks on every event), Agreement, Waveforms,
+  Catalogue, and Locate (PyOcto, positions from Build events, files for READ_autopick and LOTOS, exports for
+  NonLinLoc, HypoDD and .pks).
+- Consensus and merge as separate catalogues; comparison with manual picks and measured margins; station terms and
+  velocity model checks; optional features; add-ons; English and Russian.
+- The manual gains chapter 19, New in version 1.0, with pages captured on Bolshe-Bannye; the quick guide and the
+  method document (a new section on merging pickers) are brought up to date.
+
 ## 1.0.0rc19
 
 - Merge, separate from the consensus (Events page, Catalogues to write > Merged): every arrival that any ticked
