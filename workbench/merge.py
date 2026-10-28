@@ -102,3 +102,15 @@ def by_picker_margins(s, names):
         return None
     return [max(v["P"] for v in e.values()), max(v["S"] for v in e.values()),
             f"the largest margins of the merged pickers ({', '.join(sorted(e))}), measured against manual picks"]
+
+
+def picks_for(df, name, s):
+    """The picks behind a catalogue name: one picker's, or for MERGED_a+b the merge of a's and b's picks exactly as
+    Build events makes it (same tolerance, rule and measured accuracies), so a chance test judges the catalogue that
+    was built."""
+    if not str(name).startswith("MERGED_"):
+        return df[df["model"] == name]
+    names = str(name)[len("MERGED_"):].split("+")
+    sel = df[df["model"].isin(names)]
+    keep, _, _ = merge_picks(sel, s.dedup_s, s.merge_rule, measured_errors(s, names))
+    return df.loc[keep].assign(model=name)

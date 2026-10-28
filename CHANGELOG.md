@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.1
+
+Fixed after an internal audit (every file of a merged Build events on Bolshe-Bannye checked against every other:
+events against picks, picks against the raw picks, S after P, high-quality catalogues within the full ones, the
+summaries and the merge report against the files; all consistent):
+- A merged catalogue was built with the largest margins of the pickers it merges, but the exports and the chance test
+  worked out its margins again from the saved settings and fell back to the shared margins. The rule now lives in one
+  place (settings_for), so building, exporting and testing use the same pick errors.
+- The chance test can judge a merged catalogue: while Merged is ticked it is offered, and it merges the picks exactly
+  as Build events does before shifting and regrouping them. The manual and the help already advised it.
+- When the pickers of a pick file cannot be read, the Events page says so instead of showing no boxes.
+
 ## 1.0.0
 
 The first full release, after nineteen release candidates tested on real data from Bolshe-Bannye and Mutnovsky.

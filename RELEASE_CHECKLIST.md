@@ -29,18 +29,18 @@ These steps need your accounts and your decisions.
    release, so the release gets a DOI.
 9. Tag and push:
 
-       git tag v1.0.0
-       git push origin v1.0.0
+       git tag v1.0.1
+       git push origin v1.0.1
 
    The `windows-exe` workflow builds `CatalogueWorkbench-VERSION-windows.zip`, with the version in its name.
-10. On GitHub, **Releases > Draft a new release** from the tag. Paste the 1.0.0 part of `CHANGELOG.md`, and
+10. On GitHub, **Releases > Draft a new release** from the tag. Paste the 1.0.1 part of `CHANGELOG.md`, and
     attach the Windows zip, the user manual, the quick guide and the method document (PDFs).
 11. Put the DOI from Zenodo into `CITATION.cff` and the README, commit and push.
 
 ## Later
 
-12. For the final 1.0.0: change `__version__` in `workbench/__init__.py`, add a `## 1.0.0` section to
-    `CHANGELOG.md`, then tag `v1.0.0` and release as above.
+12. For a later version: change `__version__` in `workbench/__init__.py`, add a section for it at the top of
+    `CHANGELOG.md`, then tag it (for example `v1.0.2`) and release as above.
 13. Optional: publish to PyPI so `pip install catalogue-workbench` works (an account at pypi.org, then
     `python -m build` and `twine upload dist/*`).
 

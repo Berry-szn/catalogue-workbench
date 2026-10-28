@@ -390,9 +390,19 @@ class EventsPage(QWidget):
                     mc.toggled.connect(self._edited)
                     self.merge_lay.addWidget(mc)
                     self.merge_boxes[m] = mc
-            except Exception:
-                pass
+            except Exception as exc:                    # say why the picker boxes are empty, never silently
+                self.main.statusBar().showMessage(f"The pickers of {path} could not be read: {exc}", 15000)
+        self._sync_chance_merge()
         self._show_geometry()
+
+    def _sync_chance_merge(self):
+        """The chance test offers the merged catalogue while Merged is ticked, for the pickers ticked to merge."""
+        for i in reversed(range(self.chance_model.count())):
+            if str(self.chance_model.itemData(i)).startswith("MERGED_"):
+                self.chance_model.removeItem(i)
+        names = [m for m, b in self.merge_boxes.items() if b.isChecked()]
+        if self.write_merged.isChecked() and len(names) >= 2:
+            self.chance_model.addItem("Merged: " + "+".join(names), "MERGED_" + "+".join(names))
 
     def _picked_stations(self):
         path = self.source.currentData()
@@ -641,6 +651,7 @@ class EventsPage(QWidget):
         if self.merge_boxes:
             chosen = [m for m, b in self.merge_boxes.items() if b.isChecked()]
             s.merged_pickers = [] if len(chosen) == len(self.merge_boxes) else chosen
+        self._sync_chance_merge()
         if self.cons_boxes:
             s.consensus_pickers = [m for m, b in self.cons_boxes.items() if b.isChecked()]
             self.cons_min.blockSignals(True)
@@ -708,9 +719,10 @@ class EventsPage(QWidget):
 
         def job(progress, stop):
             from ..associate import settings_for
+            from ..merge import picks_for
             df = load_picks(path)
             sm = settings_for(s, model, coords, model_table, set(df["station"]))[0]
-            return model, chance_test(df[df["model"] == model], sm, coords=coords, progress=progress, stop=stop)
+            return model, chance_test(picks_for(df, model, s), sm, coords=coords, progress=progress, stop=stop)
 
         worker = workers.TaskWorker(job)
         worker.progress.connect(self._on_progress)

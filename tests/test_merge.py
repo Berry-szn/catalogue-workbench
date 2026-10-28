@@ -80,3 +80,55 @@ def test_an_early_noise_pick_cannot_split_an_arrival():
     kept = sorted(p.loc[keep, "epoch"])
     assert all(b - a > 2.0 for a, b in zip(kept, kept[1:])), kept
     assert 100.0 in kept and len([x for x in kept if 99.9 <= x <= 100.1]) == 1
+
+
+def test_a_merged_catalogue_has_the_same_margins_wherever_it_is_used():
+    """Build events, the exports and the chance test all ask settings_for, so all get the same pick errors."""
+    from workbench.associate import AssocSettings, settings_for
+    from workbench.derive import REFERENCE, REFERENCE_NAME, resolve
+    s, _ = resolve(AssocSettings(window_mode="fixed", picker_margins={
+        "PhaseNet": [0.743, 0.339, "measured from 43 manual events"],
+        "VolPick": [0.40, 0.52, "measured from 43 manual events"]}), REFERENCE, REFERENCE_NAME)
+    sp, lines = settings_for(s, "MERGED_PhaseNet+VolPick")
+    assert (sp.e_p, sp.e_sp) == (0.743, 0.52) and lines is not None, "the largest of the merged pickers' margins"
+    assert "largest margins" in sp.margin_source
+    same, none = settings_for(s, "MERGED_EQT+PhaseNet")
+    assert (same.e_p, same.e_sp) == (0.743, 0.339), "only the measured pickers count"
+    s2, _ = resolve(AssocSettings(window_mode="fixed"), REFERENCE, REFERENCE_NAME)
+    assert settings_for(s2, "MERGED_EQT+PhaseNet")[1] is None, "nothing measured: the shared margins"
+
+
+def test_the_chance_test_judges_the_merge_that_was_built(tmp_path):
+    import os
+    import pytest
+    from test_consensus import _picks, _run
+    from workbench.associate import load_picks
+    from workbench.merge import picks_for
+    st, co, path = _picks(tmp_path)
+    s, out = _run(tmp_path, "m", st, co, path, write_merged=True, merged_pickers=["PhaseNet", "VolPick"])
+    df = load_picks(str(path))
+    mine = picks_for(df, "MERGED_PhaseNet+VolPick", s)
+    built = pd.read_csv(out / "cat" / "catalogues" / "MERGED_PhaseNet+VolPick" / "merge_sources.csv")
+    assert len(mine) == len(built), "the same arrivals as Build events"
+    assert len(picks_for(df, "EQT", s)) == (df["model"] == "EQT").sum()
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench.gui.main_window import MainWindow
+    win = MainWindow()
+    ev = win.events_page
+    ev.source.addItem("run", str(path))
+    ev.source.setCurrentIndex(ev.source.count() - 1)
+    ev._source_changed()
+    ev.project = type("P", (), {"settings": {}, "save": lambda self: None})()
+    ev.write_merged.setChecked(True)
+    ev.merge_boxes["EQT"].setChecked(False)
+    ev._edited()
+    items = [ev.chance_model.itemData(i) for i in range(ev.chance_model.count())]
+    assert "MERGED_PhaseNet+VolPick" in items and items.count("MERGED_PhaseNet+VolPick") == 1
+    ev.write_merged.setChecked(False)
+    ev._edited()
+    assert not any(str(ev.chance_model.itemData(i)).startswith("MERGED_") for i in range(ev.chance_model.count()))
+    ev.project = None
+    win.close()
+    app.processEvents()

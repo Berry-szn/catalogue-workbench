@@ -270,6 +270,11 @@ def settings_for(s, picker, coords=None, vmodel=None, stations=None):
     (the window, the S search, the pair limits) is derived again from the user's settings with those margins;
     otherwise s itself. Returns (settings, derived lines or None)."""
     pm = (getattr(s, "picker_margins", None) or {}).get(picker)
+    if not pm and str(picker).startswith("MERGED_"):
+        # A merged catalogue: the largest measured margins of the pickers it merges, wherever it is used (Build
+        # events, the exports, the chance test), so all of them work with the same pick errors.
+        from .merge import by_picker_margins
+        pm = by_picker_margins(s, str(picker)[len("MERGED_"):].split("+"))
     if not pm:
         return s, None
     from .derive import resolve
@@ -679,15 +684,11 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
     if getattr(s, "write_merged", False):
         mnames = [m for m in (s.merged_pickers or sorted(df["model"].unique())) if m in set(df["model"])]
         if len(mnames) >= 2:
-            from .merge import by_picker_margins, measured_errors, merge_picks, report_text
+            from .merge import measured_errors, merge_picks, report_text
             say(f"Merging the picks of {', '.join(mnames)}")
             keep, merge_src, merge_rep = merge_picks(df[df["model"].isin(mnames)], s.dedup_s, s.merge_rule,
                                                     measured_errors(s, mnames))
             merged_label = "MERGED_" + "+".join(mnames)
-            margins = by_picker_margins(s, mnames)
-            if margins:
-                s = type(s).from_json({**s.to_json(), "picker_margins": {**(s.picker_margins or {}),
-                                                                         merged_label: margins}})
             add = df.loc[keep].copy()
             add["model"] = merged_label
             if terms:
