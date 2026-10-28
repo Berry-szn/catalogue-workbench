@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.4
+
+- The comparison with manual picks moves to the Agreement page (Against manual picks); Project > Compare with manual
+  picks opens it there. Besides pickers, it now judges the catalogues Build events made (each picker's,
+  high-quality, consensus, merged) on their own events, as built. Pictures, saved beside the tables: precision and
+  recall against tolerance, timing differences, manual events found, stations per found event against the
+  analyst's, and margins against tolerance. A table lists every manual event as found (with its stations) or missed
+  by each candidate; a double-click opens the event on the Waveforms page. Automatic events on the analyst's days that
+  match no manual event are counted as "not in the manual list", never as false. Adding catalogues leaves the
+  pickers' numbers unchanged (tested).
+
 ## 1.0.3
 
 - Fixed: the language did not switch while a job was running, which on a long picking run meant for hours. A choice

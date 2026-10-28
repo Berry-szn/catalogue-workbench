@@ -1,24 +1,30 @@
-"""Project > Compare with manual picks: score the pickers against an analyst's picks, and measure the margins."""
+"""Against manual picks, on the Agreement page: score pickers and the catalogues Build events made against an
+analyst's picks, measure the margins, and look at the manual events each found or missed."""
 
 import os
 from datetime import datetime
 
 import pandas as pd
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QMessageBox, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
+from PySide6.QtCore import QDateTime, Qt, QTimeZone
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
+                               QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
+                               QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from . import workers
 from .common import hint, show_error
 
 
-class BenchmarkDialog(QDialog):
+class ComparePanel(QWidget):
+    """Two parts: controls (the Agreement page's left column) and results (a tab on its right)."""
+
     def __init__(self, window):
-        super().__init__(window)
+        super().__init__()
         self.main = window
         self.results = None
-        self.setWindowTitle("Compare with manual picks")
-        self.resize(1000, 760)
-        lay = QVBoxLayout(self)
+        self.controls = QWidget()
+        lay = QVBoxLayout(self.controls)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(hint("Scores each picker against picks made by hand: precision and recall at several tolerances, "
                            "the timing differences, which manual events were found, and the margins measured on this "
                            "network. Reads .ssd and .pks event files, a .dat catalogue, or a CSV with station, phase "
@@ -43,6 +49,9 @@ class BenchmarkDialog(QDialog):
         self.picker_row = QHBoxLayout()
         self.boxes = {}
         form.addRow("Pickers", self._w(self.picker_row))
+        self.cat_row = QHBoxLayout()
+        self.cat_boxes = {}
+        form.addRow("Catalogues", self._w(self.cat_row))
         self.tols = QLineEdit("0.1, 0.5, 1.0")
         form.addRow("Tolerances (s)", self.tols)
         lay.addLayout(form)
@@ -55,7 +64,24 @@ class BenchmarkDialog(QDialog):
         row.addWidget(self.status, 1)
         lay.addLayout(row)
         self.report = QTextBrowser()
-        lay.addWidget(self.report, 1)
+        self.results_tabs = QTabWidget()
+        self.results_tabs.addTab(self.report, "Report")
+        self.pictures = QWidget()
+        self.pic_lay = QVBoxLayout(self.pictures)
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setWidget(self.pictures)
+        self.results_tabs.addTab(sa, "Pictures")
+        self.events_table = QTableWidget()
+        self.events_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.events_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.events_table.cellDoubleClicked.connect(self.open_waveforms)
+        ew = QWidget()
+        el = QVBoxLayout(ew)
+        el.addWidget(hint("One row per manual event; double-click a row to see its waveforms (where the MiniSEED of "
+                          "that day is prepared)."))
+        el.addWidget(self.events_table, 1)
+        self.results_tabs.addTab(ew, "Manual events")
         row = QHBoxLayout()
         self.margin_of = QComboBox()
         self.margin_kind = QComboBox()
@@ -73,7 +99,29 @@ class BenchmarkDialog(QDialog):
         row.addWidget(self.apply_to)
         row.addWidget(self.use_btn)
         lay.addLayout(row)
+        self.refresh()
+
+    def refresh(self):
+        """The pick runs of the Events page and the catalogues Build events made, read again."""
+        ev = self.main.events_page
+        keep = self.source.currentData()
+        self.source.blockSignals(True)
+        self.source.clear()
+        for i in range(ev.source.count()):
+            self.source.addItem(ev.source.itemText(i), ev.source.itemData(i))
+        i = self.source.findData(keep)
+        self.source.setCurrentIndex(max(i, 0))
+        self.source.blockSignals(False)
         self._pickers()
+        for b in self.cat_boxes.values():
+            self.cat_row.removeWidget(b)
+            b.setParent(None)
+        self.cat_boxes = {}
+        cats = self.main.project.dir / "05_catalogue" / "catalogues" if self.main.project is not None else None
+        for d in sorted(x for x in cats.iterdir() if x.is_dir()) if cats is not None and cats.exists() else []:
+            cb = QCheckBox(d.name)
+            self.cat_row.addWidget(cb)
+            self.cat_boxes[d.name] = (cb, str(d))
 
     @staticmethod
     def _w(layout):
@@ -110,8 +158,9 @@ class BenchmarkDialog(QDialog):
         from ..benchmark import run_benchmark
         paths = [p.strip() for p in self.paths.text().split(";") if p.strip()]
         pickers = [m for m, b in self.boxes.items() if b.isChecked()]
-        if not paths or not pickers or self.main.busy():
-            self.status.setText("Choose the manual picks and at least one picker.")
+        cats = {name: folder for name, (cb, folder) in self.cat_boxes.items() if cb.isChecked()}
+        if not paths or not (pickers or cats) or self.main.busy():
+            self.status.setText("Choose the manual picks and at least one picker or catalogue.")
             return
         try:
             tols = tuple(sorted(float(x) for x in self.tols.text().replace(";", ",").split(",") if x.strip()))
@@ -127,7 +176,7 @@ class BenchmarkDialog(QDialog):
         def job(progress, stop):
             progress("Reading the picks")
             res, manual, notes = run_benchmark(out, paths, load_picks(path), s, coords, model, pickers, tols, progress,
-                                               pick_path=path, model_name=mname)
+                                               pick_path=path, model_name=mname, catalogues=cats)
             return res, manual, out
 
         worker = workers.TaskWorker(job)
@@ -143,8 +192,62 @@ class BenchmarkDialog(QDialog):
         self.status.setText(f"Done. Every table is in {out}.")
         self.margin_of.clear()
         for m in self.results:
-            self.margin_of.addItem(m)
-        self.use_btn.setEnabled(bool(self.results))
+            if self.results[m].get("kind", "picker") == "picker":
+                self.margin_of.addItem(m)              # margins are set for pickers, whose picks Build events uses
+        self.use_btn.setEnabled(self.margin_of.count() > 0)
+        self._show_pictures(out)
+        self._show_events()
+        self.main.tabs.setCurrentWidget(self.main.agreement_page)
+        self.main.agreement_page.tabs.setCurrentWidget(self.results_tabs)
+
+    def _show_pictures(self, out):
+        while self.pic_lay.count():
+            w = self.pic_lay.takeAt(0).widget()
+            if w is not None:
+                w.setParent(None)
+        for name in ("precision_recall.png", "events_found.png", "stations_per_event.png", "timing_differences.png",
+                     "margins_by_tolerance.png"):
+            f = out / name
+            if f.exists():
+                lab = QLabel()
+                lab.setPixmap(QPixmap(str(f)))
+                self.pic_lay.addWidget(lab)
+        self.pic_lay.addStretch(1)
+
+    def _show_events(self):
+        """One row per manual event: found by which candidate, with how many P stations, or missed."""
+        names = list(self.results)
+        rows = {}
+        for m in names:
+            for r in self.results[m]["event_table"].itertuples():
+                row = rows.setdefault(r.event, {"first": r.first_P_UTC, "manual": r.manual_stations})
+                row[m] = f"found, {int(r.automatic_stations)} stations" if r.found else "missed"
+        t = self.events_table
+        t.clear()
+        heads = ["First P (UTC)", "Manual P stations"] + names
+        t.setColumnCount(len(heads))
+        t.setHorizontalHeaderLabels(heads)
+        t.setRowCount(len(rows))
+        self.event_times = []
+        for i, (ev, row) in enumerate(sorted(rows.items(), key=lambda kv: kv[1]["first"])):
+            self.event_times.append(row["first"])
+            cells = [row["first"], str(row["manual"])] + [row.get(m, "") for m in names]
+            for j, text in enumerate(cells):
+                it = QTableWidgetItem(text)
+                if text == "missed":
+                    it.setForeground(Qt.darkRed)
+                t.setItem(i, j, it)
+        t.resizeColumnsToContents()
+
+    def open_waveforms(self, row, _col=0):
+        """The Waveforms page at a manual event, ten seconds before its first P."""
+        import pandas as pd
+        t0 = pd.Timestamp(self.event_times[row], tz="UTC").timestamp() - 10
+        wp = self.main.waveforms_page
+        self.main.tabs.setCurrentWidget(wp)
+        wp.start.setDateTime(QDateTime.fromSecsSinceEpoch(int(t0), QTimeZone.utc()))
+        wp.load()
+        return t0
 
     def _failed(self, text):
         self.run_btn.setEnabled(True)

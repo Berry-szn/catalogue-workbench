@@ -86,6 +86,11 @@ class AgreementPage(QWidget):
         self.note = QLabel("")
         self.note.setWordWrap(True)
         ll.addWidget(self.note)
+        from .benchmark_dialog import ComparePanel
+        self.compare = ComparePanel(window)
+        mbox = QGroupBox("Against manual picks")
+        QVBoxLayout(mbox).addWidget(self.compare.controls)
+        ll.addWidget(mbox)
         self.merge_note = QLabel("")
         self.merge_note.setWordWrap(True)
         self.merge_note.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -121,6 +126,7 @@ class AgreementPage(QWidget):
         self.tabs.addTab(ov, "Overlap")
         self.tabs.addTab(self.evidence, "Evidence per picker")
         self.tabs.addTab(figs, "Figures")
+        self.tabs.addTab(self.compare.results_tabs, "Against manual picks")
         split.addWidget(self.tabs)
         split.setSizes([420, 900])
         remember_controls(self, "agreement", {"n_min": self.n_min, "must": self.must, "mode": self.mode,
@@ -173,6 +179,7 @@ class AgreementPage(QWidget):
         if self.project is None:
             return
         self.show_merge()
+        self.compare.refresh()
         models, _ = self._models()
         saved = (self.project.settings.get("agreement") or {}).get("ticked")
         for b in self.boxes.values():

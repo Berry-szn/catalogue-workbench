@@ -50,7 +50,6 @@
 "Choose files...": "Выбрать файлы...",
 "Choose station file...": "Выбрать файл станций...",
 "Choose the located manual events.": "Выберите локализованные ручные события.",
-"Choose the manual picks and at least one picker.": "Выберите ручные пики и хотя бы один пикер.",
 "Choose the scale": "Выберите масштаб",
 "Choose...": "Выбрать...",
 "Clear": "Очистить",
@@ -61,7 +60,6 @@
 "Compare the pickers": "Сравнить пикеры",
 "Compare the selected unit with a reference file...": "Сравнить выбранный блок с эталонным файлом...",
 "Compare with": "Сравнить с",
-"Compare with manual picks": "Сравнение с ручными пиками",
 "Compare with manual picks...": "Сравнить с ручными пиками...",
 "Comparison finished.": "Сравнение завершено.",
 "Components": "Компоненты",
@@ -436,7 +434,13 @@
 "Start this run again": "Начать этот запуск заново",
 "Nothing to start again": "Нечего начинать заново",
 "This run has no picks yet: press Pick.": "У этого запуска ещё нет пиков: нажмите «Пикировать».",
-"So far: no finished hour yet.": "Пока нет ни одного завершённого часа."
+"So far: no finished hour yet.": "Пока нет ни одного завершённого часа.",
+"Against manual picks": "Сравнение с ручными пиками",
+"Report": "Отчёт",
+"Pictures": "Рисунки",
+"Manual events": "Ручные события",
+"One row per manual event; double-click a row to see its waveforms (where the MiniSEED of that day is prepared).": "Одна строка на ручное событие; дважды щёлкните строку, чтобы увидеть его сейсмограммы (если MiniSEED этого дня подготовлен).",
+"Choose the manual picks and at least one picker or catalogue.": "Выберите ручные пики и хотя бы один пикер или каталог."
 },
 "patterns": [
 [

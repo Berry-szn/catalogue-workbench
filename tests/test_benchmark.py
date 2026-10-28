@@ -216,3 +216,40 @@ def test_mismatched_station_codes_stop_with_a_reason(tmp_path):
     auto["station"] = "XX." + auto["station"]
     with pytest.raises(ValueError, match="written the same way"):
         B.run_benchmark(tmp_path / "b", [str(tmp_path / "m.csv")], auto, AssocSettings(), {}, {"depth": [0.0], "vp": [6.0], "vs": [3.5]})
+
+
+def test_catalogues_are_judged_on_their_own_events_and_pickers_do_not_change(tmp_path):
+    from test_pipeline import _ring
+    from workbench import synthetic as SY
+    from workbench.associate import AssocSettings, coords_from, run_all
+    from workbench.derive import REFERENCE, REFERENCE_NAME, resolve
+    co = coords_from(_ring(30.0, 8))
+    true_picks, _ = SY.generate(co, REFERENCE, SY.SyntheticSpec(days=1, e_p=0, e_sp=0, detect_p=1, detect_s=1,
+                                                                noise_per_station_day=0, seed=9))
+    manual_csv = tmp_path / "manual.csv"
+    t = true_picks.rename(columns={"truth": "event_id"})
+    t[t.event_id >= 0][["event_id", "station", "phase", "time_UTC"]].to_csv(manual_csv, index=False)
+    rng = np.random.default_rng(2)
+    auto = true_picks.copy()
+    auto["epoch"] = auto["epoch"] + rng.normal(0, 0.05, len(auto))
+    auto = auto[rng.random(len(auto)) < 0.9]
+    auto["trace_id"] = "SY." + auto["station"] + "."
+    auto["time_UTC"] = pd.to_datetime(auto["epoch"], unit="s", utc=True).dt.strftime("%Y-%m-%dT%H:%M:%S.%f")
+    s, _ = resolve(AssocSettings(window_mode="array"), REFERENCE, REFERENCE_NAME, co, set(auto.station))
+    pick_file = tmp_path / "auto.csv"
+    auto[["model", "station", "trace_id", "phase", "time_UTC", "confidence"]].to_csv(pick_file, index=False)
+    run_all(str(pick_file), str(tmp_path / "ev"), s, coords=co, catalogue_dir=str(tmp_path / "cat"))
+    plain, _, _ = B.run_benchmark(tmp_path / "b1", [str(manual_csv)], auto, s, co, REFERENCE)
+    both, manual, _ = B.run_benchmark(tmp_path / "b2", [str(manual_csv)], auto, s, co, REFERENCE,
+                                      catalogues={"Synthetic": str(tmp_path / "cat" / "catalogues" / "Synthetic")})
+    pd.testing.assert_frame_equal(plain["Synthetic"]["scores"], both["Synthetic"]["scores"])
+    assert plain["Synthetic"]["events"]["found"] == both["Synthetic"]["events"]["found"]
+    c = both["Synthetic catalogue"]
+    assert c["kind"] == "catalogue" and 0 < c["events"]["found"] <= len(manual)
+    assert {"automatic_events_on_manual_days", "not_in_manual_list"} <= set(c["events"])
+    found = c["event_table"][c["event_table"]["found"]]
+    assert (found["automatic_stations"] >= 1).all() and found["first_P_UTC"].notna().all()
+    for f in ("precision_recall.png", "timing_differences.png", "events_found.png", "stations_per_event.png"):
+        assert (tmp_path / "b2" / f).exists(), f
+    readme = (tmp_path / "b2" / "README.md").read_text(encoding="utf-8")
+    assert "## Synthetic catalogue" in readme and "not in the manual list" in readme and "judged on its own events" in readme

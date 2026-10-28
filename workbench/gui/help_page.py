@@ -139,6 +139,12 @@ over the depths of the crust, instead of one factor.</p>
 <p>The station named as most out of line is found by its <i>deleted residual</i>: its misfit to the line or plane
 through the other stations, so a station far from the rest cannot hide its own error.</p>"""),
     ("manual", "Measuring against manual picks", """
+<p>On the Agreement page, <b>Against manual picks</b> (also Project &gt; Compare with manual picks) scores pickers
+and the catalogues Build events made (each picker's, high-quality, consensus, merged) against picks made by hand; a
+catalogue is judged on its own events, as built. Pictures show precision and recall, timing differences, the manual
+events found and stations per event; a table lists every manual event as found or missed by each, and a double-click
+opens its waveforms. Automatic events on the analyst's days that match no manual event are counted as "not in the
+manual list", never as false.</p>
 <p><b>Project &gt; Compare with manual picks</b> scores each picker against picks made by hand (.ssd or .pks event
 files, a .dat catalogue, or a CSV): precision and recall at several tolerances, timing differences, which manual
 events were found, and the margins measured on your network. <b>Use these measured margins</b> applies them, for

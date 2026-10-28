@@ -504,12 +504,15 @@ class MainWindow(QMainWindow):
         return self.calibration_dialog
 
     def open_benchmark(self):
-        from .benchmark_dialog import BenchmarkDialog
+        """Project > Compare with manual picks: the comparison lives on the Agreement page."""
         if self.project is None:
-            return
-        self.benchmark_dialog = BenchmarkDialog(self)
-        self.benchmark_dialog.show()
-        return self.benchmark_dialog
+            return None
+        ag = self.agreement_page
+        ag.compare.refresh()
+        self.tabs.setCurrentWidget(ag)
+        ag.tabs.setCurrentWidget(ag.compare.results_tabs)
+        self.benchmark_dialog = ag.compare
+        return ag.compare
 
     def edit_elevation_unit(self):
         from PySide6.QtWidgets import QInputDialog

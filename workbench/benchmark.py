@@ -288,7 +288,11 @@ def margins_curve(table, step, top):
     return pd.DataFrame(rows)
 
 
-def compare_events(manual, auto_events, tol):
+def _day(t):
+    return datetime.fromtimestamp(t, tz=timezone.utc).strftime("%Y-%m-%d")
+
+
+def compare_events(manual, auto_events, tol, days=None):
     """Manual events found by the automatic catalogue: shared P picks at two or more stations within tol, one to one.
     Returns (table per manual event, counts)."""
     from .agreement import pair_matches
@@ -300,7 +304,10 @@ def compare_events(manual, auto_events, tol):
         j, n = found.get(i, (None, 0))
         a = auto_events[j] if j is not None else None
         row = {"event": ev["event"], "manual_stations": len({s for s, ph, _ in ev["picks"] if ph == "P"}),
-               "found": a is not None, "shared_P_stations": n, "automatic_event": a.get("event_id") if a else None}
+               "found": a is not None, "shared_P_stations": n, "automatic_event": a.get("event_id") if a else None,
+               "automatic_stations": len({x[0] for x in a["_picks"] if x[1] == "P"}) if a else None,
+               "first_P_UTC": datetime.fromtimestamp(min(t for _, _, t in ev["picks"]), tz=timezone.utc).strftime(
+                   "%Y-%m-%dT%H:%M:%S.%f")[:-3]}
         h = (a or {}).get("_hypo") or {}
         if a is not None and ev["lat"] is not None and h.get("hypo_lat") is not None:
             dx = (h["hypo_lon"] - ev["lon"]) * 111.195 * np.cos(np.radians(ev["lat"]))
@@ -315,7 +322,102 @@ def compare_events(manual, auto_events, tol):
                     row[col] = round(pd.Timestamp(src, tz="UTC").timestamp() - ev["origin"], 2)
         rows.append(row)
     table = pd.DataFrame(rows)
-    return table, {"manual_events": len(manual), "found": int(table["found"].sum()) if len(table) else 0}
+    counts = {"manual_events": len(manual), "found": int(table["found"].sum()) if len(table) else 0}
+    if days is not None:
+        # Only on the days the analyst worked: an automatic event there that matches no manual event is "not in the
+        # manual list", never called false, since an analyst often picks selected events.
+        matched = {j for j, _ in found.values()}
+        on_days = [k for k, e in enumerate(auto_events) if e["_picks"] and _day(min(x[2] for x in e["_picks"])) in days]
+        counts["automatic_events_on_manual_days"] = len(on_days)
+        counts["not_in_manual_list"] = len([k for k in on_days if k not in matched])
+    return table, counts
+
+
+def catalogue_candidate(folder, name):
+    """A catalogue Build events wrote, as the comparison needs it: its picks, and its own events (not grouped
+    again, so the catalogue judged is the one that was built)."""
+    p = pd.read_csv(os.path.join(folder, f"picks_{name}_ALL.dat"), dtype={"event_id": str, "station": str})
+    t = pd.to_datetime(p["arrival_UTC"], utc=True, format="mixed")
+    p = p.assign(model=name, epoch=(t - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds(),
+                 time_UTC=p["arrival_UTC"])
+    events = [{"event_id": eid, "_picks": [(r.station, r.phase, r.epoch, r.confidence) for r in g.itertuples()],
+               "origin": float(g["epoch"].min())} for eid, g in p.groupby("event_id", sort=True)]
+    return p, events
+
+
+def write_figures(out, results, tolerances):
+    """The comparison in pictures, saved beside the tables: precision and recall against tolerance, timing
+    differences, manual events found, stations per found event, and the margins against tolerance."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    names = list(results)
+    files = []
+
+    def save(fig, name):
+        fig.tight_layout()
+        fig.savefig(out / name, dpi=110)
+        plt.close(fig)
+        files.append(name)
+    fig, ax = plt.subplots(figsize=(6.5, 3.6))
+    for m in names:
+        sc = results[m]["scores"]
+        line, = ax.plot(sc["tolerance_s"], sc["recall"], "o-", label=f"{m} recall")
+        ax.plot(sc["tolerance_s"], sc["precision"], "s--", color=line.get_color(), label=f"{m} precision")
+    ax.set_title("P and S picks")
+    ax.set_xlabel("tolerance (s)")
+    ax.set_ylim(0, 1.02)
+    ax.legend(fontsize=6)
+    save(fig, "precision_recall.png")
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.4))
+    for m in names:
+        tab = results[m].get("table")
+        if tab is None:
+            continue
+        for ax, ph in zip(axes, ("P", "S")):
+            r = tab[(tab["phase"] == ph) & tab["residual_s"].notna()]["residual_s"]
+            if len(r):
+                ax.hist(r, bins=30, histtype="step", label=f"{m} ({len(r)})")
+                ax.set_title(f"{ph}: automatic minus manual")
+    for ax in axes:
+        ax.set_xlabel("seconds")
+    axes[0].legend(fontsize=6)
+    save(fig, "timing_differences.png")
+    fig, ax = plt.subplots(figsize=(max(4, 1 + 0.9 * len(names)), 3.4))
+    found = [results[m]["events"]["found"] for m in names]
+    total = results[names[0]]["events"]["manual_events"] if names else 0
+    ax.bar(range(len(names)), found, color="#2B6E74")
+    ax.axhline(total, color="#8A6A00", ls="--", label=f"manual events ({total})")
+    ax.set_xticks(range(len(names)))
+    ax.set_xticklabels(names, rotation=30, ha="right", fontsize=7)
+    ax.set_ylabel("manual events found")
+    ax.legend(fontsize=7)
+    save(fig, "events_found.png")
+    fig, ax = plt.subplots(figsize=(4.6, 4))
+    top = 1
+    for m in names:
+        et = results[m]["event_table"]
+        f = et[et["found"]] if len(et) else et
+        if len(f):
+            ax.scatter(f["manual_stations"], f["automatic_stations"], s=14, label=m)
+            top = max(top, f["manual_stations"].max(), f["automatic_stations"].max())
+    ax.plot([0, top], [0, top], color="#999", lw=0.8)
+    ax.set_xlabel("P stations, manual")
+    ax.set_ylabel("P stations, automatic")
+    ax.legend(fontsize=6)
+    save(fig, "stations_per_event.png")
+    curves = [results[m]["curve"].assign(picker=m) for m in names if results[m].get("curve") is not None]
+    if curves:
+        fig, ax = plt.subplots(figsize=(6, 3.4))
+        for c in curves:
+            col = next((k for k in c.columns if "e_p" in k and "empirical" in k), None)
+            if col:
+                ax.plot(c.iloc[:, 1] if c.columns[0] == "picker" else c.iloc[:, 0], c[col], "o-", label=c["picker"].iloc[0])
+        ax.set_xlabel("matching tolerance (s)")
+        ax.set_ylabel("measured P margin (s)")
+        ax.legend(fontsize=6)
+        save(fig, "margins_by_tolerance.png")
+    return files
 
 
 # ---------------------------------------------------------------- a whole run, written to files
@@ -338,7 +440,7 @@ def _sha_files(paths):
 
 
 def run_benchmark(out_dir, manual_paths, picks, s, coords, model, pickers=None, tolerances=TOLERANCES, progress=None,
-                  pick_path=None, model_name=""):
+                  pick_path=None, model_name="", catalogues=None):
     """Score every picker in picks against the manual events; write the tables and a README to out_dir.
     picks: a pick table as load_picks returns it. Returns {picker: results}."""
     from pathlib import Path
@@ -363,9 +465,16 @@ def run_benchmark(out_dir, manual_paths, picks, s, coords, model, pickers=None, 
     ctx = H.setup(coords, s, model) if coords else None
     k_lo, k_hi = W.k_range(model)
     results, all_scores, all_res, all_marg, all_ev, all_curves = {}, [], [], [], [], []
-    for m in sorted(pickers or picks["model"].unique()):
+    days = {_day(min(t for _, _, t in e["picks"])) for e in manual}
+    candidates = [(m, "picker", None) for m in sorted(pickers or picks["model"].unique())]
+    candidates += [(f"{name} catalogue", "catalogue", folder) for name, folder in sorted((catalogues or {}).items())]
+    for m, kind, folder in candidates:
         say(f"Comparing {m} with {len(manual)} manual events")
-        pk = picks[picks["model"] == m]
+        if kind == "catalogue":
+            pk, cat_events = catalogue_candidate(folder, os.path.basename(str(folder).rstrip("/\\")))
+            pk = pk[(pk["epoch"] >= t0) & (pk["epoch"] <= t1)]
+        else:
+            pk = picks[picks["model"] == m]
         table, scores = compare_picks(manual, pk, window, tolerances, residual_window=2 * max(tolerances))
         curve = margins_curve(table, min(tolerances), 2 * max(tolerances))
         curve.insert(0, "picker", m)
@@ -373,19 +482,23 @@ def run_benchmark(out_dir, manual_paths, picks, s, coords, model, pickers=None, 
         table = table.assign(residual_s=table["residual_s"].where(table["residual_s"].abs() <= max(tolerances)))
         resid = residual_summary(table)
         marg = measured_margins(table, max(tolerances))
-        ev = assign_ids(associate(pk, s, coords=coords))
-        if ctx is not None:
-            H.fit_events(ev, ctx, s)
-        for e in ev:
-            e["_wadati"] = W.check_event(e, s, k_lo, k_hi)
-        etab, counts = compare_events(manual, ev, s.dedup_s)
+        if kind == "catalogue":
+            ev = cat_events                         # the catalogue's own events, as built
+        else:
+            ev = assign_ids(associate(pk, s, coords=coords))
+            if ctx is not None:
+                H.fit_events(ev, ctx, s)
+            for e in ev:
+                e["_wadati"] = W.check_event(e, s, k_lo, k_hi)
+        etab, counts = compare_events(manual, ev, s.dedup_s, days)
         for df in (table, scores, resid, etab):
             df.insert(0, "picker", m)
         all_scores.append(scores)
         all_res.append(table)
         all_marg.append(dict(picker=m, **marg))
         all_ev.append(etab)
-        results[m] = {"scores": scores, "residuals": resid, "margins": marg, "events": counts, "event_table": etab}
+        results[m] = {"scores": scores, "residuals": resid, "margins": marg, "events": counts, "event_table": etab,
+                      "kind": kind, "table": table, "curve": curve.drop(columns="picker")}
     pd.concat(all_scores).to_csv(out / "pick_scores.csv", index=False)
     pd.concat(all_res).to_csv(out / "pick_residuals.csv", index=False)
     pd.concat([r["residuals"] for r in results.values()]).to_csv(out / "residual_summary.csv", index=False)
@@ -424,12 +537,19 @@ def run_benchmark(out_dir, manual_paths, picks, s, coords, model, pickers=None, 
         mg = r["margins"]
         lines += [f"## {m}", "", _md(r["scores"].drop(columns="picker")), "",
                   _md(r["residuals"].drop(columns="picker")), "",
-                  f"Manual events found: {r['events']['found']} of {r['events']['manual_events']}.", "",
+                  f"Manual events found: {r['events']['found']} of {r['events']['manual_events']}. On the analyst's "
+                  f"days ({', '.join(sorted(days))}), {r['events'].get('automatic_events_on_manual_days', 0)} automatic "
+                  f"events, of which {r['events'].get('not_in_manual_list', 0)} are not in the manual list (not "
+                  f"necessarily false: an analyst often picks selected events)." + (
+                      " A catalogue is judged on its own events, as built, not grouped again." if r.get("kind") ==
+                      "catalogue" else ""), "",
                   f"Measured margins: P {mg['e_p_empirical']} s empirical ({mg['P_pairs']} pairs), "
                   f"{mg['e_p_gaussian']} s Gaussian; S minus P {mg['e_sp_empirical']} s empirical "
                   f"({mg['SP_pairs']} pairs), {mg['e_sp_gaussian']} s Gaussian.", "",
                   "Measured margins against the matching tolerance (margins_by_tolerance.csv): where they level off, "
                   "the tail is complete; where they keep growing, wrong picks are being let in.", "",
                   _md(pd.concat(all_curves).query("picker == @m").drop(columns="picker")), ""]
+    figures = write_figures(out, results, tolerances)
+    lines += ["## Figures", "", ", ".join(figures), ""]
     (out / "README.md").write_text("\n".join(lines), encoding="utf-8")
     return results, manual, notes
