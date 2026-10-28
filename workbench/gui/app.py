@@ -139,15 +139,20 @@ def reload_window(old):
     from .main_window import MainWindow
     i18n.load(FT.load_appearance().get("language", "en"))
     i18n.install()
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    quit_last = app.quitOnLastWindowClosed()
+    app.setQuitOnLastWindowClosed(False)         # never a moment with no window, so the program cannot quit
     new = MainWindow()
     i18n.translate_tree(new)
     new.resize(old.size())
     new.move(old.pos())
     project = old.project.dir if old.project is not None else None
+    new.show()                                   # the new window first, then the old one goes
     old.hide()
     old.close()
     old.deleteLater()
-    new.show()
+    app.setQuitOnLastWindowClosed(quit_last)
     _windows[:] = [new]
     if project is not None:
         new.start_page.open_results_folder(str(project))

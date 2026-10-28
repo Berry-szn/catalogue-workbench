@@ -73,7 +73,10 @@ data and estimates the run.</p>""" + _rows([
 recorded in logs/errors.csv. A stopped or crashed run continues where it was.</p>
 <p>Before each hour the files it needs are checked. If they cannot be read (a disconnected drive, moved files),
 the hour is not marked done, and after two such hours the run stops and says which folder it could not read.
-Connect the drive and press Pick again: finished hours are kept and the rest are picked.</p>"""),
+Connect the drive and press Pick again: finished hours are kept and the rest are picked.</p>
+<p>During a run the results are not redrawn by themselves, to keep the computer free for picking: press
+<b>Refresh</b> to see the hours finished so far. <b>Start again</b> moves the run's picks into _cleared and picks
+every hour from the beginning at the next Pick.</p>"""),
     ("events", "Page 4, Events", """
 <p><b>Needs:</b> picks. <b>Gives:</b> events, their classes, the high-quality subset, and the catalogue for
 READ_autopick and LOTOS in 05_catalogue of the results folder, with a README run card.</p>

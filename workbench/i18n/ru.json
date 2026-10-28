@@ -427,7 +427,16 @@
 "Tick what to clear. It is moved to _cleared in the results folder, not deleted, so it can be put back; delete it there when you are sure. Pick runs that are cleared are picked again from the start.": "Отметьте, что очистить. Выбранное перемещается в папку _cleared в папке результатов, а не удаляется, поэтому его можно вернуть; удалите его там, когда будете уверены. Очищенные запуски пикировки выполняются заново с начала.",
 "Switch the language now?\nСменить язык сейчас?": "Сменить язык сейчас?",
 "Language chosen. / Язык выбран.": "Язык выбран.",
-"Wait for the current job to finish, then choose the language again.": "Дождитесь окончания текущей задачи и снова выберите язык."
+"↻ Refresh": "↻ Обновить",
+"Read the results again; during a run, the hours finished so far": "Прочитать результаты заново; во время запуска показать уже завершённые часы",
+"Start again...": "Начать заново...",
+"Move this run's picks into _cleared and pick every hour again": "Переместить пики этого запуска в _cleared и пикировать все часы заново",
+"The language will switch as soon as the current job finishes.": "Язык сменится, как только завершится текущая задача.",
+"Stop or finish the current run first.": "Сначала остановите или завершите текущий запуск.",
+"Start this run again": "Начать этот запуск заново",
+"Nothing to start again": "Нечего начинать заново",
+"This run has no picks yet: press Pick.": "У этого запуска ещё нет пиков: нажмите «Пикировать».",
+"So far: no finished hour yet.": "Пока нет ни одного завершённого часа."
 },
 "patterns": [
 [

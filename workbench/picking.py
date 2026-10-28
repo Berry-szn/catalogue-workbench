@@ -720,8 +720,16 @@ class PickRun:
         return master
 
     def write_rates(self, allp):
+        rows = rates_rows(self.hours_dir, allp)
+        pd.DataFrame(rows).to_csv(self.out_dir / "rates_per_day.csv", index=False)
+        return rows
+
+
+def rates_rows(hours_dir, allp):
+    """Picks per station per day, from the finished hours' coverage: the same numbers whether a run has ended or not."""
+    if True:
         cov_by_day = {}
-        for f in glob.glob(str(self.hours_dir / "coverage_*.json")):
+        for f in glob.glob(str(hours_dir / "coverage_*.json")):
             day = os.path.basename(f)[9:19]
             for sta, secs in json.loads(open(f, encoding="utf-8").read()).items():
                 cov_by_day.setdefault(day, {})
@@ -732,8 +740,24 @@ class PickRun:
         for day in sorted(cov_by_day):
             sub = allp[allp["day"] == day] if len(allp) else allp
             rows += rate_table(sub, cov_by_day[day], day)
-        pd.DataFrame(rows).to_csv(self.out_dir / "rates_per_day.csv", index=False)
         return rows
+
+
+def partial_result(project, settings):
+    """The run so far, from its finished hours only, read on request and written nowhere."""
+    hours_dir = project.dir / "02_picks" / settings.tag / "hours"
+    frames = []
+    for f in sorted(glob.glob(str(hours_dir / "picks_*.csv"))):
+        try:
+            d = pd.read_csv(f, dtype={"station": str, "trace_id": str})
+        except Exception:
+            continue
+        if len(d):
+            frames.append(d)
+    allp = pd.concat(frames, ignore_index=True).sort_values("time_UTC") if frames else pd.DataFrame(columns=PICK_COLUMNS)
+    n = len(glob.glob(str(hours_dir / "picks_*.csv")))
+    return {"picks": allp, "rates": rates_rows(hours_dir, allp), "tag": settings.tag, "partial": True,
+            "master": f"{n:,} finished hours of the run in progress ({hours_dir})"}
 
 
 def load_result(project, settings):

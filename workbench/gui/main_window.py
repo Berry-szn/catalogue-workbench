@@ -358,8 +358,14 @@ class MainWindow(QMainWindow):
         self.act_open.setEnabled(False)
         self.job_thread = workers.start(worker, self)
         self.job_thread.finished.connect(self._thread_done)
+        self.job_thread.finished.connect(self._apply_pending_language)
         self.next_btn.hide()
         return True
+
+    def _apply_pending_language(self):
+        if getattr(self, "_language_pending", False) and not self.busy():
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, self.restart)
 
     def stop_worker(self):
         if self.worker:
@@ -979,9 +985,11 @@ class MainWindow(QMainWindow):
         """Switch the language inside the running program: the window is built again in the chosen language and
         the open project reopened (refused while a job is running). No new process, so nothing can block it."""
         if self.busy():
-            QMessageBox.information(self, "A job is running", "Wait for the current job to finish, then choose the "
-                                    "language again.")
+            # Kept, and applied the moment the job finishes (a picking run can last hours).
+            self._language_pending = True
+            self.statusBar().showMessage("The language will switch as soon as the current job finishes.", 0)
             return None
+        self._language_pending = False
         from .app import reload_window
         return reload_window(self)
 

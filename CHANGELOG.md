@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.3
+
+- Fixed: the language did not switch while a job was running, which on a long picking run meant for hours. A choice
+  made during a job is now kept and applied as soon as the job finishes; the new window is shown before the old one
+  closes, so the program can never quit in between.
+- Pick page: Refresh shows the hours finished so far during a run, read on request and written nowhere (results are
+  not redrawn by themselves, to keep the computer free for picking). Start again moves the run's picks into
+  _cleared and picks every hour from the beginning at the next Pick.
+
 ## 1.0.2
 
 From use on Mutnovsky:

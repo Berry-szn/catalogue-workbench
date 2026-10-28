@@ -126,12 +126,18 @@ class PickPage(QWidget):
         res = QGroupBox("Results")
         rl = QVBoxLayout(res)
         self.headline = QLabel("No run yet for these settings.")
+        self.refresh_btn = QPushButton("\u21bb Refresh")
+        self.refresh_btn.setToolTip("Read the results again; during a run, the hours finished so far")
+        self.refresh_btn.clicked.connect(self.refresh_results)
         f = self.headline.font()
         f.setPointSizeF(f.pointSizeF() * 1.5)
         f.setBold(True)
         self.headline.setFont(f)
         self.headline.setWordWrap(True)
-        rl.addWidget(self.headline)
+        head = QHBoxLayout()
+        head.addWidget(self.headline, 1)
+        head.addWidget(self.refresh_btn)
+        rl.addLayout(head)
         self.verdicts = QLabel("")
         self.verdicts.setWordWrap(True)
         rl.addWidget(self.verdicts)
@@ -160,6 +166,9 @@ class PickPage(QWidget):
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.stop)
+        self.again_btn = QPushButton("Start again...")
+        self.again_btn.setToolTip("Move this run's picks into _cleared and pick every hour again")
+        self.again_btn.clicked.connect(self.start_again)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(10)
@@ -167,7 +176,7 @@ class PickPage(QWidget):
         self.why = QLabel("")
         self.why.setWordWrap(True)
         self.why.setStyleSheet("color: #8A5A00;")
-        for w in (self.measure_btn, self.run_btn, self.stop_btn, self.why):
+        for w in (self.measure_btn, self.run_btn, self.stop_btn, self.again_btn, self.why):
             run.addWidget(w)
         run.addWidget(self.progress, 1)
         run.addWidget(self.progress_text, 2)
@@ -487,6 +496,41 @@ class PickPage(QWidget):
         return (f"Stopped part-way: {n:,} of {len(plan):,} hours picked. Press Pick to continue; the finished hours "
                 f"are kept and not picked again.")
 
+    def refresh_results(self):
+        """On request only: during a run, the hours finished so far; otherwise the results read again."""
+        from ..picking import partial_result
+        if self.project is None:
+            return None
+        if getattr(self, "_running", False):
+            r = partial_result(self.project, self.settings)
+            if len(r["picks"]):
+                self._draw(r, partial=True)
+            else:
+                self.headline.setText("So far: no finished hour yet.")
+            return r
+        self.show_results()
+        return None
+
+    def start_again(self):
+        """Move this run's picks into _cleared and pick every hour again; nothing is deleted."""
+        from .clear_dialog import clear
+        if self.project is None or getattr(self, "_running", False) or self.main.busy():
+            QMessageBox.information(self, "A job is running", "Stop or finish the current run first.")
+            return None
+        run_dir = self.project.dir / "02_picks" / self.settings.tag
+        if not run_dir.exists():
+            QMessageBox.information(self, "Nothing to start again", "This run has no picks yet: press Pick.")
+            return None
+        if QMessageBox.question(self, "Start this run again",
+                                f"Move the picks of {self.settings.tag} into _cleared in the results folder and pick "
+                                f"every hour again when you press Pick? Nothing is deleted.") != QMessageBox.Yes:
+            return None
+        dest = clear(self.project.dir, [run_dir])
+        self.main.statusBar().showMessage(f"The earlier picks were moved to {dest}. Press Pick to start again.", 20000)
+        self.show_results()
+        self.main.picks_changed()
+        return dest
+
     def show_results(self):
         r = load_result(self.project, self.settings) if self.project else None
         if getattr(self, "_running", False):
@@ -501,6 +545,9 @@ class PickPage(QWidget):
             self.sweep.blank("Pick first.")
             self.daily.blank("Pick first.")
             return
+        self._draw(r)
+
+    def _draw(self, r, partial=False):
         rows, heads = summarise_days(r["rates"])
         lines = []
         first = None
@@ -519,7 +566,7 @@ class PickPage(QWidget):
                              f"this picker's threshold.</span>")
         if first:
             m, h, colour = first
-            self.headline.setText(f"{m}: {h['median']:,.0f} picks per station per day")
+            self.headline.setText(("So far: " if partial else "") + f"{m}: {h['median']:,.0f} picks per station per day")
             self.headline.setStyleSheet(f"color: {colour}")
         self.verdicts.setText("<br>".join(lines))
         fill_table(self.table, rows, [("model", "Model", None), ("station", "Station", None),
