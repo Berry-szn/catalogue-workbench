@@ -120,6 +120,11 @@ class WaveformsPage(QWidget):
                            "Red lines: P picks. Blue lines: S picks. Drag with the zoom tool to look closer."))
         self.fig = FigurePane()
         lay.addWidget(self.fig, 1)
+        self.flag_note = QLabel("")
+        self.flag_note.setWordWrap(True)
+        self.flag_note.setTextFormat(Qt.RichText)
+        lay.addWidget(self.flag_note)
+        self.flags = []
         self._buttons()
         remember_controls(self, "waveforms", {
             "length": self.length, "filter": self.kind, "fmin": self.fmin, "fmax": self.fmax, "components": self.comps,
@@ -210,6 +215,7 @@ class WaveformsPage(QWidget):
             return
         self.current_event = ev.iloc[0]
         picks = cat.picks[cat.picks["event_id"] == event_id]
+        self.flags = self._flags(picks)
         first = float(picks["epoch"].min()) if len(picks) else float(self.current_event["time"])
         last = float(picks["epoch"].max()) if len(picks) else first
         t0 = min(first, float(self.current_event["time"])) - 10.0
@@ -218,6 +224,45 @@ class WaveformsPage(QWidget):
         self.only_picked.setChecked(True)
         self._buttons()
         self.load()
+
+    def _flags(self, picks):
+        """The rule-based flags of the event shown (catalogue_review); only the P limit needs coordinates."""
+        from ..catalogue_review import flags_for_event
+        try:
+            ev = self.main.events_page
+            coords = dict(ev.coords or {})
+            vp_min = float(min(ev.current_model()[0]["vp"])) if coords else None
+        except Exception:
+            coords, vp_min = {}, None
+
+        def dist(a, b):
+            la, lo, _ = coords[a]
+            lb, lob, _ = coords[b]
+            return float(np.hypot((lob - lo) * 111.195 * np.cos(np.radians((la + lb) / 2)), (lb - la) * 111.195))
+        flags = flags_for_event(picks, coords=coords or None, vp_min=vp_min, dist=dist if coords else None)
+        self._show_flags(flags, picks)
+        return flags
+
+    def _flag_of(self, station, phase, epoch):
+        for f in self.flags:
+            if f["station"] == station and f["phase"] == phase and abs(f["epoch"] - epoch) < 0.01:
+                return f
+        return None
+
+    def _show_flags(self, flags, picks):
+        n_coords = len(set(picks["station"]) & set((getattr(self.main.events_page, "coords", None) or {})))
+        tail = ("" if n_coords >= 3 else " The P limit is not checked: fewer than three of these stations have "
+                "coordinates.")
+        if not flags:
+            self.flag_note.setText("<span style='color:#5B6670'>No pick of this event is flagged by the rules." + tail +
+                                   "</span>")
+            return
+        items = [f"<span style='color:{'#C0392B' if f['severity'] == 'sure' else '#B07100'}'>&#9660; <b>{f['station']} "
+                 f"{f['phase']}</b> ({'sure' if f['severity'] == 'sure' else 'check'}): {f['text']}</span>"
+                 for f in sorted(flags, key=lambda f: (f["severity"] != "sure", f["station"]))]
+        self.flag_note.setText(f"<b>{len(flags)} picks flagged by the rules</b> (marked &#9660; above their lines):<br>"
+                               + "<br>".join(items) + (f"<br><span style='color:#5B6670'>{tail.strip()}</span>"
+                                                       if tail else ""))
 
     def _step(self, k):
         if self.current_event is None or not self.order_ids:
@@ -282,6 +327,10 @@ class WaveformsPage(QWidget):
                 for r in mine.itertuples(index=False):
                     c = P_COLOUR if r.phase == "P" else S_COLOUR
                     ax.plot([r.epoch - t0] * 2, [y0 - 0.45, y0 + 0.45], color=c, lw=1.3)
+                    f = self._flag_of(r.station, r.phase, r.epoch)
+                    if f is not None:                    # a flagged pick: marked above its line
+                        ax.plot([r.epoch - t0], [y0 + 0.5], marker="v", ms=7, ls="none",
+                                color="#C0392B" if f["severity"] == "sure" else "#E08E0B")
         ax.set_yticks(range(len(rows)))
         ax.set_yticklabels([r[0] for r in reversed(rows)], fontsize=7)
         ax.set_xlim(0, t1 - t0)

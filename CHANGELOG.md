@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0.dev1 (development, not a release)
+
+- Catalogue review, first part (workbench/catalogue_review.py): rule-based flags for each pick, from the physics the
+  program already uses: a P earlier than its S minus P puts it among the other stations, an S minus P off the line
+  through the other stations, a P far from the rest of the event (another event, or a glitch), an S minus P unlike
+  the event's, and the P limit where stations have coordinates. The Waveforms page marks flagged picks and lists
+  the reasons. On Bolshe-Bannye, against the analyst's picks: 7 of 10 flagged picks were wrong, and both "sure"
+  flags were.
+- Edits kept apart from the catalogue (06_review/<catalogue>/edits.csv): move, delete, add, change phase, move to
+  another event, not an earthquake; each records who, when, why and how; undo; edits find their picks by station,
+  phase and time, so they survive building the events again, and any that no longer fit are listed. REVIEWED_<name>
+  is built from the original plus the edits and appears on every page. Editing on the Waveforms page comes next.
+
 ## 1.0.4
 
 - The comparison with manual picks moves to the Agreement page (Against manual picks); Project > Compare with manual
