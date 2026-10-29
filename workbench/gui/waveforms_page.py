@@ -423,16 +423,40 @@ class WaveformsPage(QWidget):
     def _edit(self, action, station="", phase="", old=None, new=None, new_phase="", new_event_id="", method="by hand"):
         from ..catalogue_review import record_edit
         before = len(self.flags)
+        chk_before = self._recheck(self._event_picks())
         record_edit(self.project.dir, self._catalogue_name(), action, self.reviewer.text().strip(),
                     self.reason.text().strip(), event_id=self.current_event["event_id"], station=station, phase=phase,
                     old=old, new=new, new_phase=new_phase, new_event_id=new_event_id, method=method)
-        self.flags = self._flags(self._event_picks())
+        after = self._event_picks()
+        self.flags = self._flags(after)
+        chk_after = self._recheck(after) if len(after) else None
         self._sel = None
         self.reason.clear()
-        self._status(f"Recorded: {action.replace('_', ' ')}{' ' + station + ' ' + phase if station else ''}. "
-                     f"Flags before {before}, now {len(self.flags)}.")
+        text = (f"Recorded: {action.replace('_', ' ')}{' ' + station + ' ' + phase if station else ''}. "
+                f"Flags before {before}, now {len(self.flags)}.")
+        if chk_before and chk_after:
+            for k, label in (("wadati", "Wadati"), ("hypocentre", "Hypocentre")):
+                b, a = chk_before[k].split(";")[0], chk_after[k].split(";")[0]
+                text += f" {label}: {b}" + (f", now {a}." if a != b else ", unchanged.")
+        self._status(text)
         self.load()
         return action
+
+    def _recheck(self, picks):
+        """The Wadati and hypocentre verdicts of these picks, with the Events page's settings and model."""
+        from ..catalogue_review import recheck_event
+        try:
+            ev = self.main.events_page
+            s = ev.resolved()[0]
+            model = ev.current_model()[0]
+            coords = dict(ev.coords or {})
+            key = (id(s), len(coords))
+            ctx = self._hypo_ctx if getattr(self, "_hypo_key", None) == key else None
+            out = recheck_event(picks, s, model, coords or None, ctx)
+            self._hypo_ctx, self._hypo_key = out["ctx"], key
+            return out
+        except Exception:
+            return None
 
     def _undo(self):
         from ..catalogue_review import undo_last

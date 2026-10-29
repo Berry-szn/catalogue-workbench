@@ -210,3 +210,51 @@ def test_a_click_on_the_plot_reaches_the_right_trace(monkeypatch):
         assert got == [("MGF24", 26.4)]
     win.close()
     app.processEvents()
+
+
+def test_the_recheck_gives_build_events_verdicts():
+    from test_pipeline import _ring
+    from workbench import synthetic as SY
+    from workbench.associate import AssocSettings, coords_from
+    from workbench.derive import REFERENCE, REFERENCE_NAME, resolve
+    co = coords_from(_ring(30.0, 8))
+    tp, _ = SY.generate(co, REFERENCE, SY.SyntheticSpec(days=1, e_p=0, e_sp=0, detect_p=1, detect_s=1,
+                                                        noise_per_station_day=0, seed=3))
+    ev = tp[tp.truth == tp[tp.truth >= 0].truth.iloc[0]].copy()
+    s, _ = resolve(AssocSettings(window_mode="array"), REFERENCE, REFERENCE_NAME, co, set(ev.station))
+    good = R.recheck_event(ev, s, REFERENCE, co)
+    assert good["wadati"] == "consistent" and good["hypocentre"] == "consistent"
+    bad = ev.copy()
+    i = bad.index[bad.phase == "P"][0]
+    bad.loc[i, "epoch"] += 4.0
+    b = R.recheck_event(bad, s, REFERENCE, co, good["ctx"])
+    assert b["wadati"] != "consistent" and bad.loc[i, "station"] in b["hypocentre"], "the damaged pick is named"
+    n = R.recheck_event(ev, s, REFERENCE, None)
+    assert n["hypocentre"].startswith("not checked: 0 of the event's stations have coordinates")
+
+
+def test_reviewed_catalogues_are_compared_beside_their_originals(tmp_path):
+    import os
+    from types import SimpleNamespace
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench.benchmark import catalogue_candidate
+    from workbench.gui.main_window import MainWindow
+    d = tmp_path / "03_events"
+    d.mkdir()
+    picks = _event(_clean())
+    rows = picks.assign(arrival_UTC=[R._utc(t) for t in picks["epoch"]], confidence=0.5)[
+        ["event_id", "station", "phase", "arrival_UTC", "confidence"]]
+    rows.to_csv(d / "catalogue_MERGED_EQT+PhaseNet_HQ.csv", index=False)
+    rows.iloc[:-1].to_csv(d / "catalogue_REVIEWED_MERGED_EQT+PhaseNet_HQ.csv", index=False)
+    win = MainWindow()
+    win.project = SimpleNamespace(dir=tmp_path, settings={}, save=lambda: None)
+    panel = win.agreement_page.compare
+    panel.refresh()
+    assert "MERGED_EQT+PhaseNet_HQ (before review)" in panel.cat_boxes and "REVIEWED_MERGED_EQT+PhaseNet_HQ" in panel.cat_boxes
+    p, events = catalogue_candidate(panel.cat_boxes["REVIEWED_MERGED_EQT+PhaseNet_HQ"][1], "REVIEWED")
+    assert len(p) == len(rows) - 1 and len(events) == 1
+    win.project = None
+    win.close()
+    app.processEvents()

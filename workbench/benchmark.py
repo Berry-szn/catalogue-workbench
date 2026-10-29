@@ -336,7 +336,8 @@ def compare_events(manual, auto_events, tol, days=None):
 def catalogue_candidate(folder, name):
     """A catalogue Build events wrote, as the comparison needs it: its picks, and its own events (not grouped
     again, so the catalogue judged is the one that was built)."""
-    p = pd.read_csv(os.path.join(folder, f"picks_{name}_ALL.dat"), dtype={"event_id": str, "station": str})
+    path = folder if os.path.isfile(str(folder)) else os.path.join(folder, f"picks_{name}_ALL.dat")
+    p = pd.read_csv(path, dtype={"event_id": str, "station": str})
     t = pd.to_datetime(p["arrival_UTC"], utc=True, format="mixed")
     p = p.assign(model=name, epoch=(t - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds(),
                  time_UTC=p["arrival_UTC"])

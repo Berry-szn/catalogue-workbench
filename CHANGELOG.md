@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0.dev3 (development, not a release)
+
+- After each review edit, the event is checked again as Build events checks it: the Wadati check (no coordinates
+  needed) and the hypocentre check (at least four stations with coordinates), shown before and after ("Hypocentre:
+  no single source, now consistent"). A damaged pick is named by the hypocentre check ("consistent after removing
+  R02 P").
+- The comparison with manual picks on the Agreement page lists each reviewed catalogue beside its original
+  ("X (before review)" and "REVIEWED_X"), so one run shows whether the review brought the catalogue closer to the
+  analyst.
+
 ## 1.1.0.dev2 (development, not a release)
 
 - Review on the Waveforms page: your name (required, remembered per project); click near a pick to select it (a

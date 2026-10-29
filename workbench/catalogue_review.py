@@ -247,3 +247,26 @@ def aic_onset(times, data, t_guess, half=1.0):
             aic[k] = k * np.log(v1) + (n - k - 1) * np.log(v2)
     k = int(np.argmin(aic))
     return float(times[m][k]) if np.isfinite(aic[k]) else float(t_guess)
+
+
+def recheck_event(picks, s, model, coords=None, ctx=None):
+    """The event's verdicts as Build events gives them: the Wadati check (no coordinates needed) and the hypocentre
+    check (at least four stations with coordinates). picks: one event with station, phase, epoch (and confidence).
+    Returns {"wadati": text, "hypocentre": text, "ctx": the hypocentre set-up, for reuse}."""
+    from . import hypocentre as H
+    from . import wadati as W
+    conf = picks["confidence"] if "confidence" in picks else pd.Series(0.5, index=picks.index)
+    e = {"_picks": [(r.station, r.phase, float(r.epoch), float(c) if c == c else 0.5)
+                    for r, c in zip(picks.itertuples(), conf)]}
+    k_lo, k_hi = W.k_range(model)
+    out = {"wadati": str(W.check_event(e, s, k_lo, k_hi).get("wadati_check", "")), "ctx": ctx}
+    n_c = len({st for st in picks["station"] if coords and st in coords})
+    if coords and n_c >= 4:
+        if ctx is None:
+            ctx = H.setup(coords, s, model)
+        H.fit_events([e], ctx, s)
+        out["hypocentre"] = str((e.get("_hypo") or {}).get("hypo_check", ""))
+        out["ctx"] = ctx
+    else:
+        out["hypocentre"] = f"not checked: {n_c} of the event's stations have coordinates, four are needed"
+    return out

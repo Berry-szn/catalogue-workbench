@@ -122,6 +122,15 @@ class ComparePanel(QWidget):
             cb = QCheckBox(d.name)
             self.cat_row.addWidget(cb)
             self.cat_boxes[d.name] = (cb, str(d))
+        ev_dir = self.main.project.dir / "03_events" if self.main.project is not None else None
+        for f in sorted(ev_dir.glob("catalogue_REVIEWED_*.csv")) if ev_dir is not None and ev_dir.exists() else []:
+            name = f.stem[len("catalogue_"):]                          # each reviewed catalogue beside its original
+            orig = ev_dir / f"catalogue_{name[len('REVIEWED_'):]}.csv"
+            for label, path in ((f"{name[len('REVIEWED_'):]} (before review)", orig), (name, f)):
+                if path.exists() and label not in self.cat_boxes:
+                    cb = QCheckBox(label)
+                    self.cat_row.addWidget(cb)
+                    self.cat_boxes[label] = (cb, str(path))
 
     @staticmethod
     def _w(layout):
