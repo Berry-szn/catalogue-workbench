@@ -390,3 +390,27 @@ def test_a_readable_hour_without_data_is_done_and_not_retried(prepared, monkeypa
     run = PickRun(project, s)
     todo, kept = run.todo(run.plan(), run._done())
     assert not todo and not run.repaired, "a genuine gap is done, not picked again every time"
+
+
+def test_stop_while_reading_leaves_that_hour_to_be_picked_again(prepared, monkeypatch):
+    """1.0.5: Stop is checked after an hour is read and between pickers; the hour in progress is never written."""
+    from workbench import picking as PK
+    project, ps, cache = prepared
+    ps = PickSettings.from_json({**ps.to_json(), "p_threshold": 0.45, "s_threshold": 0.45})
+    stop, said = threading.Event(), []
+    real = PK.read_prepared
+
+    def read_then_stop(*a, **k):
+        st = real(*a, **k)
+        stop.set()                                   # Stop pressed while this hour was being read
+        return st
+    monkeypatch.setattr(PK, "read_prepared", read_then_stop)
+    first = PickRun(project, ps, cache=cache, stop=stop, progress=said.append).run()
+    assert first["stopped"] and first["hours_run"] == 0
+    run = PickRun(project, ps, cache=cache)
+    assert not list(run.hours_dir.glob("picks_*.csv")), "the abandoned hour wrote nothing"
+    assert any("Stopping: writing the results" in d.get("message", "") for d in said)
+    assert all("n" in d for d in said), "every message carries the usual fields"
+    monkeypatch.setattr(PK, "read_prepared", real)
+    second = PickRun(project, ps, cache=cache).run()
+    assert second["hours_already_done"] == 0 and second["picks"] == 3 * 46

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.5
+
+From use on Mutnovsky:
+- Stop answers within one picker instead of after the whole hour: it is checked after an hour's data are read and
+  between pickers, and the hour in progress is left to be picked again (nothing of it is written or marked done).
+  While stopping, the window says what is happening ("Stopping: writing the results of 1,146 finished hours...",
+  then "Writing the results: 400 of 1,146 hours read"), so there is no need to close the program.
+- Picks per day: every calendar day is on the axis, so a day with no picks (not picked yet, or no data) is a gap
+  instead of a straight line drawn across it.
+
 ## 1.0.4
 
 - The comparison with manual picks moves to the Agreement page (Against manual picks); Project > Compare with manual

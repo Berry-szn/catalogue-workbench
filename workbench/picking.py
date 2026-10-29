@@ -654,12 +654,19 @@ class PickRun:
             in_a_row = 0
             st = read_prepared(self.p, self.s.prepared, w0 - PAD_S, w1 + PAD_S) if self.s.prepared == "direct" \
                 else read_window(files, w0 - PAD_S, w1 + PAD_S)
-            rows, cov = [], {}
+            if self.stop and self.stop.is_set():          # stopped while reading: this hour is not kept
+                stopped = True
+                del st
+                break
+            rows, cov, abandoned = [], {}, False
             if len(st):
                 cov = coverage_seconds(st, w0, w1)
                 st.detrend("demean")
                 notes = []
                 for label, model in models:
+                    if self.stop and self.stop.is_set():      # stopped between pickers: this hour is not kept
+                        abandoned = True
+                        break
                     for sta, tid, ph, t, conf in pick_hour(label, model, st, w0, w1, self.s, self.coords,
                                                            note=notes.append):
                         rows.append({"model": label, "station": sta, "trace_id": tid, "phase": ph,
@@ -668,6 +675,11 @@ class PickRun:
                                      "confidence": round(conf, 4)})
                 if notes:
                     self.p.log_errors("pick", [{"path": hid, "error": n} for n in notes])
+            if abandoned:                                  # nothing of this hour is written or marked done
+                stopped = True
+                del st
+                gc.collect()
+                break
             del st
             gc.collect()                                   # release the hour before the next one
             from .safeio import to_csv, write_text
@@ -680,6 +692,8 @@ class PickRun:
                 self.progress({"hour": hid, "n": i, "total": len(todo), "elapsed": el,
                                "left": el / i * (len(todo) - i), "picks": len(rows),
                                "skipped": len(hours) - len(todo)})
+        if stopped:
+            self._say(f"Stopping: writing the results of {len(hours) - len(todo) + n_run:,} finished hours...")
         master = self.write_master()
         result = {"hours_run": n_run, "hours_planned": len(hours),
                   "hours_already_done": len(hours) - len(todo), "stopped": stopped,
@@ -700,10 +714,19 @@ class PickRun:
         with open(path, encoding="utf-8") as fh:
             return max(0, sum(1 for _ in fh) - 1)
 
+    def _say(self, text):
+        """A message for the window while stopping or writing; it carries every field a progress reader expects."""
+        if getattr(self, "progress", None):
+            self.progress({"message": text, "hour": "", "n": 0, "total": 1, "elapsed": 0.0, "left": 0.0,
+                           "picks": 0, "skipped": 0})
+
     def write_master(self):
         """One table of every pick, as the notebooks' all_picks.csv, plus per-day rates."""
         frames = []
-        for f in sorted(glob.glob(str(self.hours_dir / "picks_*.csv"))):
+        files = sorted(glob.glob(str(self.hours_dir / "picks_*.csv")))
+        for i, f in enumerate(files, 1):
+            if i % 100 == 0:
+                self._say(f"Writing the results: {i:,} of {len(files):,} hours read")
             try:
                 d = pd.read_csv(f, dtype={"station": str, "trace_id": str})
             except Exception:

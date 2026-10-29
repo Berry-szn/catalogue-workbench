@@ -79,3 +79,20 @@ def test_a_language_chosen_during_a_job_switches_when_it_ends(tmp_path, monkeypa
     i18n.load("en")
     A._windows[0].close()
     app.processEvents()
+
+
+def test_days_without_picks_are_gaps_and_stopping_is_shown(tmp_path):
+    QtWidgets, app = _qt()
+    from workbench.gui.main_window import MainWindow
+    win = MainWindow()
+    pp = win.pick_page
+    picks = pd.DataFrame({"model": ["PhaseNet"] * 3, "time_UTC": ["2026-08-29T10:00:00", "2026-08-30T10:00:00",
+                                                                  "2026-09-04T10:00:00"]})
+    pp._draw_daily(picks)
+    line = pp.daily.figure.axes[0].lines[0]
+    y = list(line.get_ydata())
+    assert len(y) == 7 and sum(v != v for v in y) == 4, "29 Aug to 4 Sep: the 4 days without picks are gaps"
+    pp._on_progress({"message": "Writing the results: 400 of 1,146 hours read", "n": 0, "total": 1})
+    assert pp.progress_text.text().startswith("Writing the results: 400")
+    win.close()
+    app.processEvents()

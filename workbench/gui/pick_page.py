@@ -437,9 +437,13 @@ class PickPage(QWidget):
     def stop(self):
         self.main.stop_worker()
         self.stop_btn.setEnabled(False)
-        self.progress_text.setText("Stopping after the hour in progress. Finished hours are kept.")
+        self.progress_text.setText("Stopping: the hour in progress is left to be picked again, then the results of "
+                                   "the finished hours are written. Finished hours are kept.")
 
     def _on_progress(self, info):
+        if "message" in info:                              # stopping, or writing the results file
+            self.progress_text.setText(info["message"])
+            return
         self.progress.setRange(0, info["total"])
         self.progress.setValue(info["n"])
         done = f" {info['skipped']} hours were already done." if info["skipped"] else ""
@@ -606,8 +610,10 @@ class PickPage(QWidget):
         ax = fig.add_subplot(111)
         d = picks.assign(day=pd.to_datetime(picks["time_UTC"].str[:10]))
         daily = d.groupby(["day", "model"]).size().unstack(fill_value=0)
+        if len(daily):                                     # every calendar day: a day with no picks is a gap
+            daily = daily.reindex(pd.date_range(daily.index.min(), daily.index.max(), freq="D"))
         for m in daily.columns:
-            ax.plot(daily.index, daily[m].values, lw=1.2, label=m)
+            ax.plot(daily.index, daily[m].values, lw=1.2, marker="o", ms=2.5, label=m)
         ax.set_ylabel("picks per day", fontsize=8)
         ax.legend(fontsize=8)
         style_axes(ax)
@@ -615,4 +621,4 @@ class PickPage(QWidget):
         fig.tight_layout()
         self.daily.canvas.draw_idle()
         self.daily.note.setText("All stations together, before association. A sudden jump is worth a look "
-                                "in the waveforms.")
+                                "in the waveforms. A gap is a day with no picks: not picked yet, or no data.")
