@@ -227,3 +227,23 @@ def write_reviewed(project_dir, catalogue, note=""):
         fh.write("\n".join(lines))
     return {"catalogue": name, "edits": len(edits), "applied": applied, "unmatched": len(unmatched),
             "events_kept": len(kept), "events_removed": len(ev) - len(kept)}
+
+
+def aic_onset(times, data, t_guess, half=1.0):
+    """The onset nearest a guess by the Akaike information criterion (Maeda, 1985) in a window of +-half seconds:
+    the sample where the signal's variance changes most. Returns the guess unchanged when the window is too short."""
+    times = np.asarray(times, float)
+    data = np.asarray(data, float)
+    m = (times >= t_guess - half) & (times <= t_guess + half)
+    x = data[m]
+    n = len(x)
+    if n < 20:
+        return float(t_guess)
+    x = x - x.mean()
+    aic = np.full(n, np.inf)
+    for k in range(5, n - 5):
+        v1, v2 = np.var(x[:k]), np.var(x[k:])
+        if v1 > 0 and v2 > 0:
+            aic[k] = k * np.log(v1) + (n - k - 1) * np.log(v2)
+    k = int(np.argmin(aic))
+    return float(times[m][k]) if np.isfinite(aic[k]) else float(t_guess)

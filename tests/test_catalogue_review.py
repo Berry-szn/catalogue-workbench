@@ -114,3 +114,99 @@ def test_the_waveforms_page_shows_the_flags(monkeypatch):
     assert wp._flag_of("MTV2", "P", T0 - 1.0) is not None and wp._flag_of("MTV", "P", T0 + 14.5) is None
     win.close()
     app.processEvents()
+
+
+def test_the_onset_snaps_to_the_true_arrival():
+    import numpy as np
+    rng = np.random.default_rng(1)
+    t = np.arange(0, 20, 0.01)
+    x = rng.normal(0, 0.1, len(t))
+    on = t >= 12.34
+    x[on] += np.sin(2 * np.pi * 6 * (t[on] - 12.34)) * np.exp(-(t[on] - 12.34) / 3)
+    assert abs(R.aic_onset(t, x, 12.9, half=1.0) - 12.34) < 0.05, "a click 0.56 s late snaps back"
+    assert abs(R.aic_onset(t, x, 11.8, half=1.0) - 12.34) < 0.05, "and a click early snaps forward"
+    assert R.aic_onset(t[:10], x[:10], 0.05) == 0.05, "too short a window: the guess is kept"
+
+
+def test_reviewing_an_event_on_the_waveforms_page(tmp_path, monkeypatch):
+    import os
+    from types import SimpleNamespace
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench.catalogue import Catalogue
+    from workbench.gui.main_window import MainWindow
+    eid = "20260922024949"
+    picks = _event(_clean() + [("RUS", "P", 10.2), ("RUS", "S", 15.6), ("MTV2", "P", -1.0)], eid=eid)
+    d = tmp_path / "03_events"
+    d.mkdir()
+    picks.assign(arrival_UTC=[R._utc(t) for t in picks["epoch"]], origin_UTC=R._utc(T0 + 12), phase_index=1,
+                 confidence=0.5, type="local")[["event_id", "origin_UTC", "station", "phase", "phase_index",
+                                                "arrival_UTC", "confidence", "type"]].to_csv(d / "catalogue_PhaseNet.csv",
+                                                                                              index=False)
+    pd.DataFrame([{"event_id": eid, "origin_UTC": R._utc(T0 + 12), "n_stations": 8, "n_phases": 15,
+                   "nearest_station": "MTV", "nearest_SP_s": 3.1, "approx_dist_km": 25.0, "type": "local"}]).to_csv(
+        d / "events_PhaseNet.csv", index=False)
+    win = MainWindow()
+    wp = win.waveforms_page
+    monkeypatch.setattr(wp, "load", lambda: None)
+    wp.project = SimpleNamespace(dir=tmp_path, settings={}, save=lambda: None)
+    ev = pd.DataFrame([{"event_id": eid, "time": T0 + 12, "type": "local", "n_stations": 8}])
+    wp.show_event(Catalogue("test", ev, picks, False, str(d / "events_PhaseNet.csv")), eid, [eid])
+    wp.click_at("MTV2", T0 - 1.0)
+    assert wp.review_action("delete") is None and "Give your name" in wp.review_status.text()
+    wp.reviewer.setText("J. Oseni")
+    wp._save_reviewer()
+    assert wp.project.settings["review"]["reviewer"] == "J. Oseni"
+    assert wp.click_at("MTV2", T0 - 0.9) == ("MTV2", "P", T0 - 1.0)
+    assert "nearest other P pick" in wp.reason.text(), "the flag's reason is filled in"
+    assert wp.review_action("delete") == "delete"
+    assert "MTV2" not in set(wp._event_picks()["station"]) and "MTV2" in set(wp._faded["station"])
+    wp.click_at("RUS", T0 + 10.3)
+    wp.review_action("move")
+    wp.click_at("RUS", T0 + 13.0)
+    rus = wp._event_picks()
+    assert abs(rus[(rus.station == "RUS") & (rus.phase == "P")]["epoch"].iloc[0] - (T0 + 13.0)) < 0.01
+    wp.review_action("add_S")
+    wp.click_at("ASA", T0 + 19.8)
+    assert ((wp._event_picks().station == "ASA") & (wp._event_picks().phase == "S")).sum() == 2
+    wp.click_at("GRL", T0 + 20.8)
+    wp.review_action("phase")
+    edits = R.load_edits(tmp_path, "PhaseNet")
+    assert list(edits["action"]) == ["delete", "move", "add", "phase"] and set(edits["reviewer"]) == {"J. Oseni"}
+    assert edits.iloc[0]["reason"].startswith("P is") and edits.iloc[1]["method"] == "by hand"
+    wp._undo()
+    assert list(R.load_edits(tmp_path, "PhaseNet")["action"]) == ["delete", "move", "add"]
+    s = wp._write()
+    assert s["applied"] == 3 and (d / "events_REVIEWED_PhaseNet.csv").exists()
+    labels = [wp.ev_cat.itemText(i) for i in range(wp.ev_cat.count())]
+    assert any("REVIEWED_PhaseNet" in x for x in labels)
+    wp.project = None
+    win.close()
+    app.processEvents()
+
+
+def test_a_click_on_the_plot_reaches_the_right_trace(monkeypatch):
+    import os
+    from types import SimpleNamespace
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench.gui.main_window import MainWindow
+    win = MainWindow()
+    wp = win.waveforms_page
+    wp._ax = wp.fig.figure.add_subplot(111)
+    wp._row_y, wp._t0 = {"MGF22": 2, "MGF24": 1, "MTV": 0}, T0
+    got = []
+    monkeypatch.setattr(wp, "click_at", lambda sta, t: got.append((sta, round(t - T0, 2))))
+    wp._clicked(SimpleNamespace(inaxes=wp._ax, xdata=26.4, ydata=1.2))
+    wp._clicked(SimpleNamespace(inaxes=wp._ax, xdata=26.4, ydata=3.9))      # above every trace: ignored
+    assert got == [("MGF24", 26.4)]
+    tb = getattr(wp.fig, "toolbar", None)
+    if tb is not None:
+        tb.zoom()                                                            # the zoom tool keeps its clicks
+        wp._clicked(SimpleNamespace(inaxes=wp._ax, xdata=10.0, ydata=0.0))
+        tb.zoom()
+        assert got == [("MGF24", 26.4)]
+    win.close()
+    app.processEvents()

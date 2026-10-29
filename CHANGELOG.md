@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0.dev2 (development, not a release)
+
+- Review on the Waveforms page: your name (required, remembered per project); click near a pick to select it (a
+  flagged pick's reason fills the Reason field); Move, Delete, Add P, Add S, P / S, To event, Not an earthquake,
+  Undo; Write reviewed catalogue builds REVIEWED_<catalogue>. Moved and added picks snap to the onset (AIC, Maeda
+  1985) within 1 s of the click unless switched off. Each edit is recorded at once with who, why and how; the event
+  is redrawn with changed originals faded and its flags checked again ("Flags before 3, now 1"). Clicks are left to
+  the zoom and pan tools while they are on. Edits to REVIEWED_X are recorded against X.
+
 ## 1.1.0.dev1 (development, not a release)
 
 - Catalogue review, first part (workbench/catalogue_review.py): rule-based flags for each pick, from the physics the

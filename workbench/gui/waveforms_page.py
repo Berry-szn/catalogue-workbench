@@ -2,10 +2,12 @@
 
 from datetime import datetime, timezone
 
+import os
+
 import numpy as np
 import pandas as pd
 from PySide6.QtCore import QDateTime, Qt, QTimeZone
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDateTimeEdit, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QLineEdit, QAbstractItemView, QCheckBox, QComboBox, QDateTimeEdit, QHBoxLayout, QLabel,
                                QSplitter, QTableWidget, QTableWidgetItem,
                                QPushButton, QVBoxLayout, QWidget)
 
@@ -118,8 +120,49 @@ class WaveformsPage(QWidget):
         lay.addLayout(row)
         lay.addWidget(hint("Filters here are only for looking. Picking always uses the unfiltered data. "
                            "Red lines: P picks. Blue lines: S picks. Drag with the zoom tool to look closer."))
+        rv = QHBoxLayout()
+        rv.addWidget(QLabel("Review"))
+        self.reviewer = QLineEdit()
+        self.reviewer.setPlaceholderText("Your name (required)")
+        self.reviewer.setMaximumWidth(170)
+        self.reviewer.editingFinished.connect(self._save_reviewer)
+        rv.addWidget(self.reviewer)
+        self.rv_btns = {}
+        for key, label, tip in (
+                ("move", "Move", "Move the selected pick: then click where it should be"),
+                ("delete", "Delete", "Delete the selected pick"),
+                ("add_P", "Add P", "Add a P pick: then click on a trace"),
+                ("add_S", "Add S", "Add an S pick: then click on a trace"),
+                ("phase", "P / S", "Change the selected pick from P to S or from S to P"),
+                ("reassign", "To event...", "Move the selected pick to another event"),
+                ("not_eq", "Not an earthquake", "Mark the whole event as not an earthquake"),
+                ("undo", "Undo", "Remove the last edit of this catalogue"),
+                ("write", "Write reviewed catalogue", "Build REVIEWED_<catalogue> from the original and the edits")):
+            b = QPushButton(label)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, k=key: self.review_action(k))
+            rv.addWidget(b)
+            self.rv_btns[key] = b
+        self.snap = QCheckBox("Snap to the onset")
+        self.snap.setChecked(True)
+        self.snap.setToolTip("Place a moved or added pick at the onset (AIC) within 1 s of the click")
+        rv.addWidget(self.snap)
+        rv.addStretch(1)
+        lay.addLayout(rv)
+        rv2 = QHBoxLayout()
+        rv2.addWidget(QLabel("Reason"))
+        self.reason = QLineEdit()
+        self.reason.setPlaceholderText("Why: a flag's reason is filled in when you select a flagged pick")
+        rv2.addWidget(self.reason, 1)
+        self.review_status = QLabel("")
+        self.review_status.setWordWrap(True)
+        rv2.addWidget(self.review_status, 1)
+        lay.addLayout(rv2)
+        self._sel, self._pending, self._traces, self._row_y = None, None, {}, {}
+        self._t0, self._ax, self._faded, self._sel_artist = 0.0, None, None, None
         self.fig = FigurePane()
         lay.addWidget(self.fig, 1)
+        self.fig.canvas.mpl_connect("button_press_event", self._clicked)
         self.flag_note = QLabel("")
         self.flag_note.setWordWrap(True)
         self.flag_note.setTextFormat(Qt.RichText)
@@ -134,6 +177,8 @@ class WaveformsPage(QWidget):
     def set_context(self, project, stations):
         self.project, self.stations = project, stations
         restore_controls(self)
+        if project is not None:
+            self.reviewer.setText((project.settings.get("review") or {}).get("reviewer", ""))
         self.refresh_events()
 
     # -------------------------------------------------------------- the event list
@@ -215,7 +260,8 @@ class WaveformsPage(QWidget):
             return
         self.current_event = ev.iloc[0]
         picks = cat.picks[cat.picks["event_id"] == event_id]
-        self.flags = self._flags(picks)
+        self._sel, self._pending = None, None
+        self.flags = self._flags(self._event_picks())
         first = float(picks["epoch"].min()) if len(picks) else float(self.current_event["time"])
         last = float(picks["epoch"].max()) if len(picks) else first
         t0 = min(first, float(self.current_event["time"])) - 10.0
@@ -224,6 +270,196 @@ class WaveformsPage(QWidget):
         self.only_picked.setChecked(True)
         self._buttons()
         self.load()
+
+    # -------------------------------------------------------------- review (edits kept apart from the catalogue)
+
+    def _catalogue_name(self):
+        """The catalogue the edits belong to: one built on the Events page; edits to REVIEWED_X belong to X."""
+        if self.cat is None or getattr(self.cat, "located", False):
+            return None
+        base = os.path.basename(str(getattr(self.cat, "path", "") or ""))
+        if not (base.startswith("events_") and base.endswith(".csv")):
+            return None
+        name = base[len("events_"):-4]
+        return name[len("REVIEWED_"):] if name.startswith("REVIEWED_") else name
+
+    def _event_picks(self):
+        """The event's picks with the edits applied; originals an edit changed are kept to be drawn faded."""
+        from ..catalogue_review import apply_edits, load_edits
+        eid = self.current_event["event_id"]
+        orig = self.cat.picks[self.cat.picks["event_id"] == eid]
+        self._faded = orig.iloc[0:0]
+        name = self._catalogue_name()
+        if self.project is None or name is None:
+            return orig
+        edits = load_edits(self.project.dir, name)
+        if not len(edits):
+            return orig
+        allp, _, _ = apply_edits(self.cat.picks[["event_id", "station", "phase", "epoch"]], edits)
+        mine = allp[allp["event_id"] == eid]
+        keep = {(r.station, r.phase, round(float(r.epoch), 2)) for r in mine.itertuples()}
+        self._faded = orig[[(r.station, r.phase, round(float(r.epoch), 2)) not in keep for r in orig.itertuples()]]
+        return mine
+
+    def _faded_for(self, sta):
+        return [float(r.epoch) for r in self._faded.itertuples() if r.station == sta] if self._faded is not None else []
+
+    def _status(self, text):
+        self.review_status.setText(text)
+
+    def _save_reviewer(self):
+        if self.project is not None:
+            self.project.settings["review"] = {**(self.project.settings.get("review") or {}),
+                                               "reviewer": self.reviewer.text().strip()}
+            self.project.save()
+
+    def _clicked(self, event):
+        tb = getattr(self.fig, "toolbar", None)
+        if self._ax is None or event.inaxes is not self._ax or (tb is not None and getattr(tb, "mode", "")):
+            return                                       # the zoom and pan tools keep their clicks
+        if not self._row_y or event.xdata is None:
+            return
+        sta = min(self._row_y, key=lambda s: abs(self._row_y[s] - event.ydata))
+        if abs(self._row_y[sta] - event.ydata) <= 0.6:
+            self.click_at(sta, self._t0 + event.xdata)
+
+    def click_at(self, sta, t):
+        """A click at time t on station sta's trace: places a pending pick, or selects the nearest pick."""
+        if self._pending in ("move", "add_P", "add_S"):
+            return self._place(sta, t)
+        picks = self._event_picks()
+        near = picks[picks["station"] == sta]
+        if not len(near):
+            self._status(f"No pick at {sta} in this event.")
+            return None
+        r = near.iloc[int((near["epoch"] - t).abs().values.argmin())]
+        if abs(float(r.epoch) - t) > 1.0:
+            self._status("Click closer to a pick line to select it.")
+            return None
+        self._sel = (sta, r.phase, float(r.epoch))
+        f = self._flag_of(sta, r.phase, float(r.epoch))
+        if f is not None and not self.reason.text().strip():
+            self.reason.setText(f["text"])
+        self._status(f"Selected {sta} {r.phase}.")
+        self._draw_selection()
+        return self._sel
+
+    def _draw_selection(self):
+        if self._ax is None or self._sel is None or self._sel[0] not in self._row_y:
+            return
+        if self._sel_artist is not None:
+            try:
+                self._sel_artist.remove()
+            except (ValueError, AttributeError):
+                pass
+        y0 = self._row_y[self._sel[0]]
+        self._sel_artist, = self._ax.plot([self._sel[2] - self._t0] * 2, [y0 - 0.5, y0 + 0.5], color="#F1C40F",
+                                          lw=4, alpha=0.6)
+        self.fig.canvas.draw_idle()
+
+    def _snap(self, sta, t):
+        """The onset near a click (AIC within 1 s) when Snap is ticked and the trace is drawn; else the click."""
+        from ..catalogue_review import aic_onset
+        if not self.snap.isChecked():
+            return t, False
+        for times, data in self._traces.get(sta, []):
+            if len(times) and times[0] <= t <= times[-1]:
+                return aic_onset(times, data, t, half=1.0), True
+        return t, False
+
+    def review_action(self, key):
+        from PySide6.QtWidgets import QInputDialog
+        if key == "undo":
+            return self._undo()
+        if key == "write":
+            return self._write()
+        if self.project is None or self.current_event is None or self._catalogue_name() is None:
+            self._status("Choose an event of a catalogue built on the Events page.")
+            return None
+        if not self.reviewer.text().strip():
+            self._status("Give your name first: every edit records who made it.")
+            return None
+        if key in ("move", "add_P", "add_S"):
+            if key == "move" and self._sel is None:
+                self._status("Select a pick first: click near its line.")
+                return None
+            self._pending = key
+            self._status({"move": "Click where the pick should be.", "add_P": "Click on a trace where the P is.",
+                          "add_S": "Click on a trace where the S is."}[key])
+            return key
+        if key in ("delete", "phase", "reassign") and self._sel is None:
+            self._status("Select a pick first: click near its line.")
+            return None
+        sta, ph, t = self._sel if self._sel else (None, None, None)
+        if key == "delete":
+            return self._edit("delete", station=sta, phase=ph, old=t)
+        if key == "phase":
+            return self._edit("phase", station=sta, phase=ph, old=t, new_phase="S" if ph == "P" else "P")
+        if key == "reassign":
+            ev = self.cat.events
+            near = ev[(ev["time"] - float(self.current_event["time"])).abs() <= 600]
+            ids = [e for e in near["event_id"] if e != self.current_event["event_id"]]
+            if not ids:
+                self._status("No other event within 10 minutes to move the pick to.")
+                return None
+            choice, ok = QInputDialog.getItem(self, "Move the pick to another event", "Event", ids, 0, False)
+            return self._edit("reassign", station=sta, phase=ph, old=t, new_event_id=choice) if ok else None
+        if key == "not_eq":
+            return self._edit("not_earthquake")
+        return None
+
+    def _place(self, sta, t):
+        key, self._pending = self._pending, None
+        t2, snapped = self._snap(sta, t)
+        method = "onset refinement (AIC, 1 s window)" if snapped else "by hand"
+        if key == "move":
+            if sta != self._sel[0]:
+                self._status(f"Click on {self._sel[0]}'s trace to move its pick.")
+                self._pending = key
+                return None
+            return self._edit("move", station=sta, phase=self._sel[1], old=self._sel[2], new=t2, method=method)
+        return self._edit("add", station=sta, phase=key[-1], new=t2, method=method)
+
+    def _edit(self, action, station="", phase="", old=None, new=None, new_phase="", new_event_id="", method="by hand"):
+        from ..catalogue_review import record_edit
+        before = len(self.flags)
+        record_edit(self.project.dir, self._catalogue_name(), action, self.reviewer.text().strip(),
+                    self.reason.text().strip(), event_id=self.current_event["event_id"], station=station, phase=phase,
+                    old=old, new=new, new_phase=new_phase, new_event_id=new_event_id, method=method)
+        self.flags = self._flags(self._event_picks())
+        self._sel = None
+        self.reason.clear()
+        self._status(f"Recorded: {action.replace('_', ' ')}{' ' + station + ' ' + phase if station else ''}. "
+                     f"Flags before {before}, now {len(self.flags)}.")
+        self.load()
+        return action
+
+    def _undo(self):
+        from ..catalogue_review import undo_last
+        name = self._catalogue_name()
+        if self.project is None or name is None:
+            return None
+        last = undo_last(self.project.dir, name)
+        if last is None:
+            self._status("No edit to undo.")
+            return None
+        if self.current_event is not None:
+            self.flags = self._flags(self._event_picks())
+            self.load()
+        self._status(f"Undone: {last['action'].replace('_', ' ')} {last['station']} {last['phase']}.")
+        return last
+
+    def _write(self):
+        from ..catalogue_review import write_reviewed
+        name = self._catalogue_name()
+        if self.project is None or name is None:
+            self._status("Choose a catalogue built on the Events page.")
+            return None
+        s = write_reviewed(self.project.dir, name)
+        self.refresh_events()
+        self._status(f"Written {s['catalogue']}: {s['applied']} edits applied, {s['unmatched']} no longer find their "
+                     f"pick, {s['events_removed']} events removed.")
+        return s
 
     def _flags(self, picks):
         """The rule-based flags of the event shown (catalogue_review); only the P limit needs coordinates."""
@@ -284,7 +520,7 @@ class WaveformsPage(QWidget):
         flt = W.Filter(self.kind.currentText(), self.fmin.value(), self.fmax.value())
         picks = None
         if self.current_event is not None and self.cat is not None:
-            picks = self.cat.picks[self.cat.picks["event_id"] == self.current_event["event_id"]]
+            picks = self._event_picks()
         stations = set(picks["station"]) if (picks is not None and self.only_picked.isChecked() and len(picks)) else None
         comps = "Z0" if self.comps.currentIndex() == 0 else None
         coords = None
@@ -319,8 +555,12 @@ class WaveformsPage(QWidget):
             ax, axs = fig.subplots(2, 1, sharex=True, gridspec_kw={"height_ratios": [4, 1]})
         else:
             ax = fig.add_subplot(111)
+        self._row_y, self._traces = {}, {}
         for i, (label, sta, pieces, mine) in enumerate(rows):
             y0 = len(rows) - 1 - i
+            self._row_y[sta], self._traces[sta] = y0, pieces
+            for tf in self._faded_for(sta):             # an original pick changed by an edit: faded and dashed
+                ax.plot([tf - t0] * 2, [y0 - 0.45, y0 + 0.45], color="#9AA5B1", lw=1.0, ls="--")
             for times, data in pieces:
                 ax.plot(times - t0, y0 + 0.45 * data, lw=0.5, color="#1D2730")
             if mine is not None and len(mine):
@@ -331,6 +571,7 @@ class WaveformsPage(QWidget):
                     if f is not None:                    # a flagged pick: marked above its line
                         ax.plot([r.epoch - t0], [y0 + 0.5], marker="v", ms=7, ls="none",
                                 color="#C0392B" if f["severity"] == "sure" else "#E08E0B")
+        self._t0, self._ax, self._sel_artist = t0, ax, None
         ax.set_yticks(range(len(rows)))
         ax.set_yticklabels([r[0] for r in reversed(rows)], fontsize=7)
         ax.set_xlim(0, t1 - t0)
