@@ -27,6 +27,8 @@ def sources(project):
             models = []
         for m in models:
             out.append((f"{m} picks ({label})", f"picks:{path}|{m}"))
+        if len(models) >= 2:                            # every picker's arrivals once, merged as on the Events page
+            out.append((f"Merged picks, {'+'.join(models)} ({label})", f"merged:{path}|{'+'.join(models)}"))
     # Raw picks only: PyOcto groups the picks itself. Our events are located by the other methods on this page.
     return out
 

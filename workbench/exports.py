@@ -8,6 +8,8 @@ HypoDD      phase.dat and station.dat for ph2dt. HypoDD starts from a location, 
 """
 
 import os
+
+import numpy as np
 import re
 
 import pandas as pd
@@ -18,7 +20,8 @@ def _removed(text):
     return {(m.group(1), m.group(2)) for m in re.finditer(r"(\S+) ([PS]) \(", str(text or ""))}
 
 
-def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None, nonlinloc=True, hypodd=True):
+def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None, nonlinloc=True, hypodd=True, nll_model=None,
+           nll_scale=1.0, nll_zmax=120.0, nll_half_km=200.0):
     folder = os.path.join(catalogue_dir, "catalogues", picker)
     ev = pd.read_csv(os.path.join(folder, f"events_{picker}.csv"), dtype={"event_id": str})
     pk = pd.read_csv(os.path.join(folder, f"picks_{picker}_ALL.dat"), dtype={"event_id": str})
@@ -38,6 +41,8 @@ def export(catalogue_dir, picker, coords, sigma_p, sigma_s, out_dir=None, nonlin
     if nonlinloc:
         with open(os.path.join(out, "nlloc_obs.txt"), "w", encoding="utf-8") as fh:
             fh.write("\n".join(lines))
+        if nll_model is not None and coords:
+            nonlinloc_control(out, coords, nll_model, nll_scale, nll_zmax, nll_half_km)
 
     # HypoDD: events with one source, from that origin, without the picks the check removed
     ok = ev[ev["hypo_check"].fillna("").str.startswith("consistent") & ev["hypo_lat"].notna()] if "hypo_check" in ev else ev.iloc[0:0]
@@ -128,3 +133,58 @@ def export_pks(catalogue_dir, picker, coords, trace_ids=None, band="HH", out_dir
                  f"catalogue holds no value: polarity ?, quality e, level 0, weight 1, channel {band}Z for P and "
                  f"{band}E for S. Read the corrected files back with Project > Compare with manual picks.\n")
     return {"picker": picker, "events_pks": n, "folder": out}
+
+
+def nonlinloc_control(out, coords, model, scale=1.0, zmax=120.0, half_km=200.0, obs="nlloc_obs.txt"):
+    """Ready-to-run NonLinLoc files beside the picks: the velocity model (scaled as on the Locate page) as LAYER
+    lines, every station with its elevation as GTSRCE lines, and grids sized to the network and the depth range.
+    Two control files (travel times are computed once per phase) and a run script for Windows and for Linux."""
+    import math
+    lat0 = float(np.mean([v[0] for v in coords.values()]))
+    lon0 = float(np.mean([v[1] for v in coords.values()]))
+    elev_km = [float(v[2]) / 1000.0 if len(v) > 2 and v[2] == v[2] else 0.0 for v in coords.values()]
+    zmin = -float(math.ceil(max(elev_km + [0.0]) + 1.0))           # above the highest station
+    dx = 1.0 if half_km <= 150 else 2.0
+    nz = int(math.ceil((zmax - zmin) / dx)) + 1
+    array_km = max(math.hypot((v[0] - lat0) * 111.195, (v[1] - lon0) * 111.195 * math.cos(math.radians(lat0)))
+                   for v in coords.values())
+    ny_tt = int(math.ceil((half_km * math.sqrt(2) + array_km + 10.0) / dx)) + 1
+    n_loc = int(2 * half_km / dx) + 1
+    depths, vp, vs = list(model["depth"]), list(model["vp"]), list(model["vs"])
+    layers = []
+    if zmin < float(depths[0]):
+        layers.append((zmin, vp[0], vs[0]))
+    layers += list(zip(depths, vp, vs))
+    head = [f"# NonLinLoc control file written by Catalogue Workbench. Velocities scaled by {scale:g}.",
+            "CONTROL 1 54321", f"TRANS SIMPLE {lat0:.5f} {lon0:.5f} 0.0",
+            "VGOUT ./model/layer", "VGTYPE P", "VGTYPE S",
+            f"VGGRID 2 {ny_tt} {nz} 0.0 0.0 {zmin:.1f} {dx:.1f} {dx:.1f} {dx:.1f} SLOW_LEN"]
+    head += [f"LAYER {d:8.2f} {p * scale:6.3f} 0.00 {s_ * scale:6.3f} 0.00 2.70 0.00" for d, p, s_ in layers]
+    stations = []
+    for code in sorted(coords):
+        v = coords[code]
+        e = float(v[2]) / 1000.0 if len(v) > 2 and v[2] == v[2] else 0.0
+        stations.append(f"GTSRCE {code:<6} LATLON {v[0]:.5f} {v[1]:.5f} 0.0 {e:.3f}")
+    tail = ["GTMODE GRID2D ANGLES_NO", *stations, "GT_PLFD 1.0e-3 0",
+            "LOCSIG Catalogue Workbench", "LOCCOM Picks and pick errors from Catalogue Workbench",
+            f"LOCFILES ./{obs} NLLOC_OBS ./time/layer ./loc/located", "LOCHYPOUT SAVE_NLLOC_ALL",
+            "LOCSEARCH OCT 10 10 4 0.01 20000 5000 0 1",
+            f"LOCGRID {n_loc} {n_loc} {nz} {-half_km:.1f} {-half_km:.1f} {zmin:.1f} {dx:.1f} {dx:.1f} {dx:.1f} "
+            f"PROB_DENSITY SAVE",
+            "LOCMETH EDT_OT_WT 9999.0 4 -1 -1 -1 -1 -1 1", "LOCGAU 0.2 0.0", "LOCGAU2 0.01 0.05 2.0",
+            "LOCPHASEID P P p Pg Pn", "LOCPHASEID S S s Sg Sn", "LOCQUAL2ERR 0.1 0.5 1.0 2.0 99999.9",
+            "LOCANGLES ANGLES_NO 5"]
+    for ph in ("P", "S"):
+        with open(os.path.join(out, f"nlloc_control_{ph}.in"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(head + [f"GTFILES ./model/layer ./time/layer {ph}"] + tail) + "\n")
+    steps = ["Vel2Grid nlloc_control_P.in", "Grid2Time nlloc_control_P.in", "Grid2Time nlloc_control_S.in",
+             "NLLoc nlloc_control_P.in"]
+    with open(os.path.join(out, "run_nonlinloc.sh"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("#!/bin/sh\n# Run NonLinLoc on these picks. Needs Vel2Grid, Grid2Time and NLLoc on the PATH.\n"
+                 "set -e\ncd \"$(dirname \"$0\")\"\nmkdir -p model time loc\n" + "\n".join(steps) + "\n")
+    with open(os.path.join(out, "run_nonlinloc.bat"), "w", encoding="utf-8", newline="\r\n") as fh:
+        fh.write("@echo off\nrem Run NonLinLoc on these picks. Needs Vel2Grid, Grid2Time and NLLoc on the PATH.\n"
+                 "cd /d %~dp0\nif not exist model mkdir model\nif not exist time mkdir time\n"
+                 "if not exist loc mkdir loc\n" + "\n".join(steps) + "\n")
+    return {"grid_km": dx, "half_km": half_km, "zmin": zmin, "zmax": zmax, "layers": len(layers),
+            "stations": len(coords)}

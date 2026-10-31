@@ -196,3 +196,27 @@ def test_the_merge_is_fast_and_the_same_as_the_simple_rule():
     t0 = time.monotonic()
     merge_picks(big, 1.0, "confidence", {})
     assert time.monotonic() - t0 < 15, "300,000 picks merge in seconds, not minutes"
+
+
+def test_pyocto_can_locate_the_merged_picks(tmp_path):
+    """1.0.9: the Locate page offers the merged picks, merged exactly as Build events merges them."""
+    from types import SimpleNamespace
+    from test_consensus import _picks
+    from workbench.associate import AssocSettings, load_picks
+    from workbench.locate import load_source_picks, source_label
+    from workbench.merge import picks_for
+    st, co, path = _picks(tmp_path)
+    ev = AssocSettings(dedup_s=1.0, merge_rule="confidence")
+    project = SimpleNamespace(dir=tmp_path, settings={"events": ev.to_json()})
+    src = f"merged:{path}|EQT+PhaseNet+VolPick"
+    got = load_source_picks(project, src)
+    want = picks_for(load_picks(str(path)), "MERGED_EQT+PhaseNet+VolPick", ev)
+    assert len(got) == len(want) and set(got.columns) == {"station", "phase", "time", "probability"}
+    assert source_label(src) == "MERGED_EQT+PhaseNet+VolPick"
+    from workbench.gui.locate_page import sources
+    proj = SimpleNamespace(dir=tmp_path / "proj")
+    (proj.dir / "02_picks" / "run").mkdir(parents=True)
+    import shutil
+    shutil.copy(path, proj.dir / "02_picks" / "run" / "all_picks.csv")
+    labels = [lab for lab, _ in sources(proj)]
+    assert any(lab.startswith("Merged picks, EQT+PhaseNet+VolPick") for lab in labels), labels

@@ -620,5 +620,5 @@ class PickPage(QWidget):
         fig.autofmt_xdate()
         fig.tight_layout()
         self.daily.canvas.draw_idle()
-        self.daily.note.setText("All stations together, before association. A sudden jump is worth a look "
-                                "in the waveforms. A gap is a day with no picks: not picked yet, or no data.")
+        self.daily.note.setText("All stations together, before association. Check sudden jumps on the Waveforms "
+                                "page. A gap is a day with no picks: not picked yet, or no data.")

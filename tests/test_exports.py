@@ -146,5 +146,56 @@ def test_pyocto_is_given_raw_picks_only(tmp_path):
     (proj / "03_events").mkdir()
     (proj / "03_events" / "catalogue_PhaseNet.csv").write_text("event_id\n")
     found = sources(SimpleNamespace(dir=proj))
-    assert found and all(v.startswith("picks:") for _, v in found), found
-    assert sorted(label.split()[0] for label, _ in found) == ["EQT", "PhaseNet"]
+    assert found and all(v.startswith(("picks:", "merged:")) for _, v in found), found
+    assert sorted(label.split()[0] for label, _ in found) == ["EQT", "Merged", "PhaseNet"]
+
+
+def test_the_nonlinloc_files_locate_synthetic_events_correctly(tmp_path):
+    """1.0.9: the control files (model, stations, grids) run with the real NonLinLoc and find the true positions."""
+    import glob
+    import os
+    import re
+    import shutil
+    import subprocess
+    import numpy as np
+    import pandas as pd
+    import pytest
+    from test_pipeline import _ring
+    from workbench import synthetic as SY
+    from workbench.associate import coords_from
+    from workbench.derive import REFERENCE
+    from workbench.exports import nonlinloc_control
+    nll = "/home/claude/nll/src/bin"
+    if not (shutil.which("NLLoc") or os.path.exists(os.path.join(nll, "NLLoc"))):
+        pytest.skip("NonLinLoc is not installed here")
+    co = coords_from(_ring(30.0, 8))
+    picks, truth = SY.generate(co, REFERENCE, SY.SyntheticSpec(days=0.3, events_per_day=20, e_p=0, e_sp=0, detect_p=1,
+                                                               detect_s=1, noise_per_station_day=0, seed=5,
+                                                               depth_max_km=20))
+    lines = []
+    for k in sorted(picks[picks.truth >= 0].truth.unique())[:5]:
+        for r in picks[picks.truth == k].itertuples():
+            t = pd.Timestamp(r.epoch, unit="s", tz="UTC")
+            lines.append(f"{r.station:<6} ?    ?    ? {r.phase:<6} ? {t:%Y%m%d} {t:%H%M} "
+                         f"{t.second + t.microsecond / 1e6:7.4f} GAU {0.05:9.2e} -1.00e+00 -1.00e+00 -1.00e+00 1")
+        lines.append("")
+    (tmp_path / "nlloc_obs.txt").write_text("\n".join(lines))
+    nonlinloc_control(str(tmp_path), co, REFERENCE, 1.0, zmax=40.0, half_km=60.0)
+    for f in ("nlloc_control_P.in", "nlloc_control_S.in", "run_nonlinloc.sh", "run_nonlinloc.bat"):
+        assert (tmp_path / f).exists(), f
+    text = (tmp_path / "nlloc_control_P.in").read_text()
+    assert text.count("GTSRCE") == 8 and "LAYER" in text and "GTFILES ./model/layer ./time/layer P" in text
+    env = dict(os.environ, PATH=nll + os.pathsep + os.environ.get("PATH", ""))
+    r = subprocess.run(["sh", str(tmp_path / "run_nonlinloc.sh")], env=env, capture_output=True, text=True, timeout=200)
+    assert r.returncode == 0, r.stderr[-500:]
+    found = []
+    for h in glob.glob(str(tmp_path / "loc" / "located.*.grid0.loc.hyp")):
+        if ".sum." in h:
+            continue
+        m = re.search(r"GEOGRAPHIC\s+OT(?:\s+\S+){6}\s+Lat\s+(\S+)\s+Long\s+(\S+)\s+Depth\s+(\S+)", open(h).read())
+        found.append(tuple(float(x) for x in m.groups()))
+    assert len(found) == 5
+    for lat, lon, z in found:                                  # each location beside a true event
+        d = np.hypot((truth["lat"] - lat) * 111.195, (truth["lon"] - lon) * 111.195 * np.cos(np.radians(lat)))
+        i = int(d.values.argmin())
+        assert d.iloc[i] < 1.0 and abs(truth["depth_km"].iloc[i] - z) < 1.5, (lat, lon, z)

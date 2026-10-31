@@ -22,8 +22,8 @@ SECTIONS = [
     ("overview", "What it does", """
 <p>Catalogue Workbench turns a folder of raw MiniSEED into an earthquake catalogue you can defend: it reads the
 data, flags what usually goes wrong before anything runs, picks P and S with machine-learning pickers, groups the
-picks into events, checks every event against the station geometry, and writes the catalogue in the format
-READ_autopick and LOTOS read. Locating is optional.</p>
+picks into events, checks every event against the station geometry, and writes the catalogue in a fixed text
+format (READ_autopick and LOTOS read it). Locating is optional.</p>
 <p>Eight pages, in order: <b>Open</b>, <b>Prepare</b>, <b>Pick</b>, <b>Events</b>, <b>Agreement</b>,
 <b>Waveforms</b>, <b>Catalogue</b>, <b>Locate</b>. A <b>Continue</b> button at the top right moves on when a page has results.
 Press <b>F1</b> on any page for its section here.</p>
@@ -78,8 +78,8 @@ Connect the drive and press Pick again: finished hours are kept and the rest are
 <b>Refresh</b> to see the hours finished so far. <b>Start again</b> moves the run's picks into _cleared and picks
 every hour from the beginning at the next Pick.</p>"""),
     ("events", "Page 4, Events", """
-<p><b>Needs:</b> picks. <b>Gives:</b> events, their classes, the high-quality subset, and the catalogue for
-READ_autopick and LOTOS in 05_catalogue of the results folder, with a README run card.</p>
+<p><b>Needs:</b> picks. <b>Gives:</b> events, their classes, the high-quality subset, and the catalogue files
+in 05_catalogue of the results folder, with a README run card.</p>
 <p><b>Choose the network's velocity model first.</b> Every limit is derived from the stations with picks and the
 model, and the lines under Settings show the arithmetic. The page warns before a run on the global reference
 model.</p>""" + _rows([
@@ -330,7 +330,7 @@ STEPS = [
     (2, "4. Pick", "Tick PhaseNet and EQTransformer, press Measure speed, then Pick. Read the verdict: under 100 "
                    "picks per station per day is plausible."),
     (3, "5. Events", "Choose your network's velocity model, read the derived lines under Settings, and press Build "
-                     "events. The catalogue for READ_autopick and LOTOS goes to 05_catalogue."),
+                     "events. The catalogues go to 05_catalogue."),
     (4, "6. Agreement", "With two or more pickers, tick the ones that count and press Compare the pickers: which "
                          "earthquakes several found, which only one did, and a consensus catalogue."),
     (5, "7. Waveforms", "Choose a catalogue and click an event: the picks should sit on the arrivals. This is the "

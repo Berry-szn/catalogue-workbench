@@ -182,8 +182,17 @@ def dist_km(lat0, lon0, la, lo):
 
 
 def load_source_picks(project, source):
-    """source: 'picks:<path to all_picks.csv>|<model>' or 'catalogue:<path>'."""
+    """source: 'picks:<path to all_picks.csv>|<model>', 'merged:<path>|<model+model>' or 'catalogue:<path>'."""
     kind, _, rest = source.partition(":")
+    if kind == "merged":
+        # The merge exactly as Build events makes it, with the Events page's tolerance, rule and measured accuracies
+        from .associate import AssocSettings
+        from .merge import picks_for
+        path, _, names = rest.rpartition("|")
+        ev = AssocSettings.from_json((project.settings.get("events") if project is not None else None) or {})
+        df = picks_for(load_picks(path), "MERGED_" + names, ev)
+        return pd.DataFrame({"station": df["station"].values, "phase": df["phase"].values,
+                             "time": df["epoch"].values, "probability": df["confidence"].values})
     if kind == "picks":
         path, _, model = rest.rpartition("|")
         df = load_picks(path)
@@ -200,6 +209,8 @@ def source_label(source):
     kind, _, rest = source.partition(":")
     if kind == "picks":
         return rest.rpartition("|")[2]
+    if kind == "merged":
+        return "MERGED_" + rest.rpartition("|")[2]
     base = os.path.basename(rest)
     return base.replace("catalogue_", "").replace("_blocks", "").replace(".csv", "")
 

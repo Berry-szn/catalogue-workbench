@@ -201,7 +201,7 @@ class EventsPage(QWidget):
         gl.addRow("Array check: stations at least", self.arr_min)
         gl.addRow("Array check: confidence", self.arr_conf)
         gl.addRow("Array check: too near when a/(8D) is above", self.arr_ratio)
-        gl.addRow("The crust ends at a layer of", self.moho)
+        gl.addRow("Search sources down to the first layer at", self.moho)
         self.wad_min = ispin(3, 50, 3)
         self.wad_conf = dspin(0.5, 0.999, 0.99, 0.01, 3)
         self.wad_margin = dspin(0.0, 1.0, 0.0, 0.01, 2)
@@ -488,8 +488,8 @@ class EventsPage(QWidget):
         self.header.setText(
             f"Picks become events: P picks from at least {r.min_sta} stations inside {win} make an event; each "
             f"station's first S is looked for up to {r.s_window_s:.1f} s after its P, and an S whose S minus P no "
-            f"single source could give is dropped. Events are typed by the median S minus P. The catalogue for "
-            f"READ_autopick and LOTOS goes to 05_catalogue in the results folder. Every number here comes from "
+            f"single source could give is dropped. Events are typed by the median S minus P. The catalogues go "
+            f"to 05_catalogue in the results folder. Every number here comes from "
             f"the lines under Settings.")
 
 
@@ -880,8 +880,8 @@ class EventsPage(QWidget):
         self.run_btn.setEnabled(True)
         note = next((t["agreement"] for t in tiers if "agreement" in t), "")
         where = self.project.dir / "05_catalogue"
-        self.progress_text.setText(f"Done. The catalogue for READ_autopick and LOTOS, with the event tables, the HQ "
-                                   f"subset and a README run card, is in {where}. " + note)
+        self.progress_text.setText(f"Done. The catalogues, event tables, high-quality subset and run card are in "
+                                   f"{where}. " + note)
         self.show_results()
         self.main.catalogues_changed()
 

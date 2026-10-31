@@ -267,7 +267,6 @@
 "Stopping after the files in progress": "Остановка после обработки текущих файлов",
 "Target sample rate": "Целевая частота дискретизации",
 "The band's lower edge must be below its upper edge.": "Нижняя граница диапазона должна быть ниже верхней.",
-"The crust ends at a layer of": "Кора заканчивается на слое со скоростью",
 "The folder that holds your MiniSEED files": "Папка с вашими файлами MiniSEED",
 "The run failed. Finished units are kept.": "Запуск не удался. Завершённые блоки сохранены.",
 "This folder is empty.": "Эта папка пуста.",
@@ -311,7 +310,6 @@
 "A folder is suggested once the data folder is chosen. Nothing is ever written in the data folder.": "Папка предлагается после выбора папки с данными. В папку с данными ничего не записывается.",
 "A photo behind the start page only. The other pages, the figures and the results never change.": "Фотография только на стартовой странице. Остальные страницы, рисунки и результаты не меняются.",
 "A project lives in its results folder: project.json there records the data folder, the station file and every decision.": "Проект хранится в папке результатов: файл project.json в ней записывает папку с данными, файл станций и все решения.",
-"All stations together, before association. A sudden jump is worth a look in the waveforms.": "Все станции вместе, до ассоциации. Резкий скачок стоит посмотреть на сейсмограммах.",
 "Also write the blocks version of each file (a blank row between events)": "Также записывать вариант каждого файла по блокам (пустая строка между событиями)",
 "At each picker's own threshold: row = whose events, column = who also found them": "При собственном пороге каждого пикера: строка показывает, чьи это события, столбец показывает, кто ещё их нашёл",
 "Checking the device and timing the models on 10 minutes of your prepared data. The first time, the model weights are downloaded.": "Проверка устройства и замер времени работы моделей на 10 минутах ваших подготовленных данных. При первом запуске загружаются веса моделей.",
@@ -351,7 +349,6 @@
 "Stage 1 is complete. Check the settings and the mapping, then press Prepare.": "Этап 1 завершён. Проверьте настройки и сопоставление каналов, затем нажмите «Подготовить».",
 "Station files near the data are found and offered here. You can also add one later on the Open page.": "Файлы станций рядом с данными находятся и предлагаются здесь. Добавить файл можно и позже на странице «Открыть».",
 "Station files were found near the data; choose one above, or add one later.": "Рядом с данными найдены файлы станций; выберите один выше или добавьте позже.",
-"Stopping after the hour in progress. Finished hours are kept.": "Остановка после текущего часа. Завершённые часы сохраняются.",
 "Stopping after the hour in progress. The unit in progress is discarded; finished units are kept.": "Остановка после текущего часа. Незавершённый блок отбрасывается; завершённые блоки сохраняются.",
 "The Wadati check fits S minus P against P time for each event: one source in constant Vp/Vs gives a straight line whose slope is Vp/Vs - 1 and which meets zero at the origin time. Picks grouped by chance have no reason to line up. Needs no location.": "Проверка Вадати подбирает прямую S минус P от времени P для каждого события: один источник при постоянном Vp/Vs даёт прямую с наклоном Vp/Vs − 1, пересекающую ноль во время в очаге. Пикам, сгруппированным случайно, незачем ложиться на одну прямую. Локализация не нужна.",
 "The array check fits a plane wave to each event's P picks and compares its apparent velocity with the model's first P from the distance S minus P implies. Curvature across the recording stations is added to the scatter it allows; 0.125 means the source must be at least one recorded width away. Stated choices, shown in the run card.": "Проверка по группе подбирает плоскую волну к пикам P каждого события и сравнивает её кажущуюся скорость с первым вступлением P модели на расстоянии, которое следует из S минус P. Кривизна фронта по записавшим станциям добавляется к допустимому разбросу; 0,125 означает, что источник должен быть не ближе одной ширины группы. Это заданные значения, они указаны в паспорте запуска.",
@@ -440,7 +437,10 @@
 "Pictures": "Рисунки",
 "Manual events": "Ручные события",
 "One row per manual event; double-click a row to see its waveforms (where the MiniSEED of that day is prepared).": "Одна строка на ручное событие; дважды щёлкните строку, чтобы увидеть его сейсмограммы (если MiniSEED этого дня подготовлен).",
-"Choose the manual picks and at least one picker or catalogue.": "Выберите ручные пики и хотя бы один пикер или каталог."
+"Choose the manual picks and at least one picker or catalogue.": "Выберите ручные пики и хотя бы один пикер или каталог.",
+"Search sources down to the first layer at": "Искать источники до первого слоя со скоростью",
+"All stations together, before association. Check sudden jumps on the Waveforms page. A gap is a day with no picks: not picked yet, or no data.": "Все станции вместе, до группировки. Резкие скачки проверьте на странице «Сейсмограммы». Разрыв означает день без пиков: ещё не обработан или нет данных.",
+"Stopping: the hour in progress is left to be picked again, then the results of the finished hours are written. Finished hours are kept.": "Остановка: текущий час будет обработан заново позже, затем записываются результаты завершённых часов. Завершённые часы сохраняются."
 },
 "patterns": [
 [

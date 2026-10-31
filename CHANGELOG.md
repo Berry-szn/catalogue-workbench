@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.9
+
+- PyOcto can locate the merged picks: the Locate page offers "Merged picks" beside each picker, merged exactly as
+  Build events merges them (the Events page's tolerance, rule and measured accuracies).
+- The NonLinLoc export is ready to run: besides the picks, two control files (P and S travel times) with the Locate
+  page's velocity model and scale as LAYER lines, every station with its elevation as GTSRCE lines, and grids sized
+  to the network, the search area and the maximum depth; run_nonlinloc.bat and run_nonlinloc.sh run Vel2Grid,
+  Grid2Time and NLLoc in order. Tested with NonLinLoc itself: synthetic events located within 0.1 km of the truth.
+- Neutral wording: general messages no longer name one lab's programs (the catalogue format is named where a
+  format is chosen); "The crust ends at a layer of" is now "Search sources down to the first layer at", which is
+  what it controls (with the Gorely model, 8.2 km/s searches to the model's deepest layer, for slab events).
+
 ## 1.0.8
 
 From the Mutnovsky PyOcto results and an audit of every settings page:

@@ -16,6 +16,18 @@ FORMATS = (("nonlinloc", "NonLinLoc (NLLOC_OBS): every event"),
 
 
 class ExportPanel(QWidget):
+    def _nll_settings(self):
+        """The Locate page's model, scale, maximum depth and search area, for the NonLinLoc control files."""
+        try:
+            from ..locate import effective
+            lp = self.main.locate_page
+            ls = lp.settings
+            eff, _ = effective(self.main.project, lp.stations, ls)
+            half = max(eff.lat_half * 111.195, 50.0)
+            return {"nll_model": ls.model, "nll_scale": ls.scale, "nll_zmax": ls.zmax, "nll_half_km": half}
+        except Exception:
+            return {}
+
     def __init__(self, window):
         super().__init__()
         self.main = window
@@ -105,7 +117,7 @@ class ExportPanel(QWidget):
             if want["nonlinloc"] or want["hypodd"]:
                 sp = settings_for(s, p, coords, model)[0]
                 d = export(str(self.cat), p, coords, *pick_sigmas(sp.e_p, sp.e_sp), out_dir=out,
-                           nonlinloc=want["nonlinloc"], hypodd=want["hypodd"])
+                           nonlinloc=want["nonlinloc"], hypodd=want["hypodd"], **self._nll_settings())
                 if want["nonlinloc"]:
                     bits.append(f"NonLinLoc {d['events_nonlinloc']} events")
                 if want["hypodd"]:
