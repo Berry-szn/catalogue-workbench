@@ -194,7 +194,8 @@ class LocatePage(QWidget):
         for w in (self.lat_half, self.lon_half, self.local_r):
             w.setSpecialValueText("derived")
         self.fixed_z = dspin(0, 100, 10, 1, 1, " km")
-        self.reg_max = dspin(10, 5000, 200, 10, 0, " km")
+        self.reg_max = dspin(0, 5000, 0, 10, 0, " km")      # 0 shows "derived", like the area boxes
+        self.reg_max.setSpecialValueText("derived")
         self.cap = ispin(1000, 1000000, 40000)
         for label, w in (("Area, latitude either side", self.lat_half), ("Area, longitude either side", self.lon_half),
                          ("Maximum depth", self.zmax), ("Time before first pick", self.tbefore),
@@ -315,12 +316,12 @@ class LocatePage(QWidget):
         self.show_results()
 
     def _fill_model(self, m):
-        self._filling = True
+        was_filling, self._filling = self._filling, True   # put back as found, never switched off early
         self.vtable.setRowCount(len(m["depth"]))
         for i, (d, vp, vs) in enumerate(zip(m["depth"], m["vp"], m["vs"])):
             for j, v in enumerate((d, vp, vs)):
                 self.vtable.setItem(i, j, QTableWidgetItem(f"{float(v):g}"))
-        self._filling = False
+        self._filling = was_filling
 
     def _read_model(self):
         out = {"depth": [], "vp": [], "vs": []}
@@ -345,9 +346,9 @@ class LocatePage(QWidget):
     def _model_edited(self, *_):
         if self._filling:
             return
-        self._filling = True
+        was_filling, self._filling = self._filling, True   # put back as found, never switched off early
         self.preset.setCurrentText("Custom")
-        self._filling = False
+        self._filling = was_filling
         self.settings.model_name = "Custom"
         self.preset_note.setText("Your own model.")
         self._edited()
@@ -390,7 +391,8 @@ class LocatePage(QWidget):
                                                                    self.n_s.value(), self.n_ps.value())
         s.local_radius_km, s.regional_fixed_depth_km = self.local_r.value(), self.fixed_z.value()
         s.regional_max_km, s.max_per_month = self.reg_max.value(), self.cap.value()
-        problems = check_model(s)
+        from ..locate import area_problems
+        problems = check_model(s) + area_problems(self.stations, s)
         self.model_problems.setText(" ".join(problems))
         self.project.settings["locate"] = s.to_json()
         self.project.save()

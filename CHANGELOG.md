@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.8
+
+From the Mutnovsky PyOcto results and an audit of every settings page:
+- Fixed: opening a project could silently reset the Locate page's settings. While the page filled its controls, the
+  velocity model was filled by a helper that switched off the "filling" guard too early; if the velocity scale was
+  not 1.000 (for example after Choose the scale), the next control fired a save that wrote the remaining controls'
+  defaults over the search area, maximum depth, local and regional ranges and minimum picks.
+- Fixed: "Regional up to" could not show "derived" (its lowest value was 10 km), so the derived range became 10 km
+  and every event beyond the local radius was classed far, none regional. It now shows "derived" like the area.
+- A warning when PyOcto's typed search area is very uneven in kilometres (for example 500 km north and south but
+  7 km east and west, which squeezes events into a strip).
+- Tests that every settings page gives back exactly the settings it was given (Locate, Pick, Events), so a control
+  that cannot show a value, or a save during filling, is caught.
+
 ## 1.0.7
 
 - The merge is fast on long, busy runs: each pick is compared only with the kept picks just before and after it in

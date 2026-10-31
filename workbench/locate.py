@@ -302,6 +302,20 @@ def write_outputs(ev, asg, label, out_dir):
     pd.DataFrame(blk, columns=CAT_COLUMNS).to_csv(os.path.join(out_dir, f"catalogue_PYOCTO_{label}_blocks.csv"), index=False)
 
 
+def area_problems(stations_df, s):
+    """A warning when the typed search area is very uneven in kilometres (events would be squeezed into a strip)."""
+    if not (s.lat_half > 0 and s.lon_half > 0) or stations_df is None or not len(stations_df):
+        return []
+    lat = stations_df["lat"].astype(float)
+    lat_c = float(lat[np.isfinite(lat)].mean()) if np.isfinite(lat).any() else 0.0
+    ns_km = s.lat_half * 111.195
+    ew_km = s.lon_half * 111.195 * np.cos(np.radians(lat_c))
+    if max(ns_km, ew_km) > 3 * max(min(ns_km, ew_km), 1e-6):
+        return [f"The search area is {ns_km:.0f} km north and south but {ew_km:.0f} km east and west: events are "
+                f"squeezed into a strip. Leave both at derived, or give similar distances."]
+    return []
+
+
 def effective(project, stations_df, s):
     """Fill the settings left at 0 from the array and the Events page's classes and velocities.
     Returns (settings, lines saying what was derived and how)."""
