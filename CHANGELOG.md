@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.6
+
+- Fixed: choosing "Merged" for the chance test (Are they more than chance?) fell back to the first picker when Run
+  was pressed, because Run saves the settings first and that rebuilt the list. The choice is now kept.
+
 ## 1.0.5
 
 From use on Mutnovsky:

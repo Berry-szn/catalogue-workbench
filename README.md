@@ -5,7 +5,7 @@ workbench groups them into earthquakes using limits derived from your own statio
 checks the result, measures it against manual picks, and writes catalogues for READ_autopick, LOTOS and other tools.
 Built for local and volcanic networks, and kept free of numbers tuned to any one network.
 
-Version 1.0.5. Licence: GPL-3.0-or-later.
+Version 1.0.6. Licence: GPL-3.0-or-later.
 
 ## What it does
 

@@ -408,12 +408,18 @@ class EventsPage(QWidget):
 
     def _sync_chance_merge(self):
         """The chance test offers the merged catalogue while Merged is ticked, for the pickers ticked to merge."""
+        keep = self.chance_model.currentData()           # the user's choice survives this rebuild
+        self.chance_model.blockSignals(True)
         for i in reversed(range(self.chance_model.count())):
             if str(self.chance_model.itemData(i)).startswith("MERGED_"):
                 self.chance_model.removeItem(i)
         names = [m for m, b in self.merge_boxes.items() if b.isChecked()]
         if self.write_merged.isChecked() and len(names) >= 2:
             self.chance_model.addItem("Merged: " + "+".join(names), "MERGED_" + "+".join(names))
+        i = self.chance_model.findData(keep)
+        if i >= 0:
+            self.chance_model.setCurrentIndex(i)
+        self.chance_model.blockSignals(False)
 
     def _picked_stations(self):
         path = self.source.currentData()

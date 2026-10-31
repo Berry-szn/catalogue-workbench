@@ -132,3 +132,31 @@ def test_the_chance_test_judges_the_merge_that_was_built(tmp_path):
     ev.project = None
     win.close()
     app.processEvents()
+
+
+def test_choosing_the_merge_for_the_chance_test_survives_saving(tmp_path):
+    """1.0.6: Run saved the settings first, which rebuilt the list and fell back to the first picker."""
+    import os
+    import pytest
+    from test_consensus import _picks
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    from workbench.gui.main_window import MainWindow
+    st, co, path = _picks(tmp_path)
+    win = MainWindow()
+    ev = win.events_page
+    ev.source.addItem("run", str(path))
+    ev.source.setCurrentIndex(ev.source.count() - 1)
+    ev._source_changed()
+    ev.project = type("P", (), {"settings": {}, "save": lambda self: None})()
+    ev.write_merged.setChecked(True)
+    ev._edited()
+    i = ev.chance_model.findData("MERGED_EQT+PhaseNet+VolPick")
+    assert i >= 0
+    ev.chance_model.setCurrentIndex(i)
+    ev._edited()                                   # what Run does first
+    assert ev.chance_model.currentData() == "MERGED_EQT+PhaseNet+VolPick"
+    ev.project = None
+    win.close()
+    app.processEvents()
