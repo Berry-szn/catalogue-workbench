@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.7
+
+- The merge is fast on long, busy runs: each pick is compared only with the kept picks just before and after it in
+  time (kept picks are more than the tolerance apart, so no other can be within it), instead of with every kept pick
+  of its station. The result is exactly the same (tested against the plain definition, ties included); 300,000
+  picks over 30 stations and 67 days merge in a few seconds instead of many minutes.
+
 ## 1.0.6
 
 - Fixed: choosing "Merged" for the chance test (Are they more than chance?) fell back to the first picker when Run

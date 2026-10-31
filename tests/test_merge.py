@@ -160,3 +160,39 @@ def test_choosing_the_merge_for_the_chance_test_survives_saving(tmp_path):
     ev.project = None
     win.close()
     app.processEvents()
+
+
+def test_the_merge_is_fast_and_the_same_as_the_simple_rule():
+    """1.0.7: only the neighbours in time are compared (kept picks are more than tol apart), giving exactly the
+    result of comparing with every kept pick, in n log n instead of n squared."""
+    import time
+    import numpy as np
+    from workbench.merge import merge_picks
+    rng = np.random.default_rng(3)
+
+    def picks(n, stations, span):
+        t = rng.uniform(0, span, n)
+        t[: n // 20] = np.round(t[: n // 20])                     # exact ties of time and of distance
+        t[n // 20: n // 10] = t[: n // 20] + 0.5
+        return pd.DataFrame({"model": rng.choice(["PhaseNet", "EQT"], n),
+                             "station": rng.choice([f"S{i}" for i in range(stations)], n),
+                             "phase": rng.choice(["P", "S"], n), "epoch": t,
+                             "confidence": np.round(rng.uniform(0.3, 0.99, n), 2)})
+
+    def simple(d, tol):                                            # the definition, written plainly
+        keep = []
+        for _, g in d.groupby(["station", "phase"]):
+            order = g.sort_values(["confidence", "epoch"], ascending=[False, True])
+            kept = []
+            for i, t in zip(order.index, order["epoch"]):
+                if not any(abs(t - u) <= tol for u in kept):
+                    kept.append(t)
+                    keep.append(i)
+        return sorted(keep)
+    d = picks(3000, 4, 86400)
+    keep, _, _ = merge_picks(d, 1.0, "confidence", {})
+    assert sorted(keep) == simple(d, 1.0)
+    big = picks(300000, 30, 86400 * 67)
+    t0 = time.monotonic()
+    merge_picks(big, 1.0, "confidence", {})
+    assert time.monotonic() - t0 < 15, "300,000 picks merge in seconds, not minutes"

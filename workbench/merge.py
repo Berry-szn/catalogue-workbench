@@ -8,6 +8,7 @@ the pickers measured against manual picks first, the more accurate first (the P 
 for S), then the higher confidence; with the rule "confidence", the higher confidence only. Confidences of different pickers are not on one scale, which is why measured
 accuracy comes first. Every kept pick records its picker and the picks it was chosen over."""
 
+import bisect
 from collections import Counter, defaultdict
 
 import pandas as pd
@@ -47,12 +48,17 @@ def merge_picks(picks, tol, rule="accuracy", errors=None):
         t, m, c, idx = g["epoch"].values, g["model"].values, g["confidence"].values, g.index.values
         order = sorted(range(len(g)), key=lambda x: (_preference(m[x], ph, c[x], rule, errors), t[x]))
         kept_here, replaced = [], defaultdict(list)
-        for x in order:
-            near = [k for k in kept_here if abs(t[k] - t[x]) <= tol]
-            if near:
-                replaced[min(near, key=lambda k: abs(t[k] - t[x]))].append(x)
+        times, owners, rank = [], [], {}       # kept picks in time order: only the neighbours can be within tol,
+        for x in order:                        # since kept picks are more than tol apart (time grows as n log n)
+            j = bisect.bisect_left(times, t[x])
+            near = [owners[i] for i in (j - 1, j) if 0 <= i < len(times) and abs(times[i] - t[x]) <= tol]
+            if near:                           # the nearest; on a tie, the one kept first (as before)
+                replaced[min(near, key=lambda k: (abs(t[k] - t[x]), rank[k]))].append(x)
             else:
+                rank[x] = len(kept_here)
                 kept_here.append(x)
+                times.insert(j, t[x])
+                owners.insert(j, x)
         for k in kept_here:
             others = replaced[k]
             who = sorted({m[k]} | {m[x] for x in others})
