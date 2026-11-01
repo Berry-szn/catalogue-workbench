@@ -72,7 +72,7 @@ def preset_table(name):
 @dataclass
 class LocateSettings:
     source: str = ""
-    source_by_user: bool = False      # False: start from the picker the Pick page judged most credible
+    source_by_user: bool = False      # False: start from the picker with the lowest pick-rate class
     method: str = "pyocto"            # pyocto, positions, lotos or export (Locate page)
     p_min: float = 0.5
     model_name: str = DEFAULT_PRESET

@@ -142,11 +142,11 @@ def verdict(rate):
     if rate is None:
         return "too little data", "Too little data to judge."
     if rate < 100:
-        return "plausible", "Plausible."
+        return "usual", "Under 100 picks per station per day."
     if rate <= 400:
-        return "high", "High, check the waveforms."
-    return ("not credible", "Not credible. One pick every 3.5 minutes per station is not "
-            "seismicity. Raise the threshold.")
+        return "high", "100 to 400 picks per station per day; compare with the waveforms."
+    return ("very high", "Over 400 picks per station per day, one every 3.6 minutes or more often; rates this high "
+            "usually include noise. Compare with the waveforms or raise the threshold.")
 
 
 def rate_table(picks, coverage_s, day):
@@ -176,7 +176,7 @@ def headlines(rows):
         med = statistics.median(known)
         out[m] = {"median": med, "label": verdict(med)[0], "text": verdict(med)[1],
                   "stations": len(known),
-                  "not_credible": [r["station"] for r in rows if r["model"] == m and r["verdict"] == "not credible"],
+                  "very_high": [r["station"] for r in rows if r["model"] == m and r["verdict"] in ("very high", "not credible")],
                   "high": [r["station"] for r in rows if r["model"] == m and r["verdict"] == "high"]}
     return out
 
@@ -511,7 +511,7 @@ def estimate_text(measured, n_stations, n_days, info, model_names):
     base = f"One day, {stations}, {model_names}: about {_fmt_duration(one)}. {whole}"
     if measured["device"] == "cuda":
         return base + " Measured on this machine's GPU."
-    return (base + f" Measured on this machine's CPU. With a GPU: perhaps about "
+    return (base + f" Measured on this machine's CPU. With a GPU: roughly "
             f"{_fmt_duration(full / GPU_SPEEDUP_ASSUMED)}, assuming a GPU is about "
             f"{GPU_SPEEDUP_ASSUMED:.0f} times faster; that part is not measured here.")
 

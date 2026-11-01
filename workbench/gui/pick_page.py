@@ -141,8 +141,8 @@ class PickPage(QWidget):
         self.verdicts = QLabel("")
         self.verdicts.setWordWrap(True)
         rl.addWidget(self.verdicts)
-        rl.addWidget(hint("Picks per station per day, median over the days picked. Under 100 plausible, "
-                          "100 to 400 high, over 400 not credible."))
+        rl.addWidget(hint("Picks per station per day, median over the days picked: under 100 usual, "
+                          "100 to 400 high, over 400 very high."))
         self.tabs = QTabWidget()
         self.table = QTableWidget()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -449,7 +449,7 @@ class PickPage(QWidget):
         done = f" {info['skipped']} hours were already done." if info["skipped"] else ""
         left = info["left"]
         left_text = f"{left / 3600:.1f} h" if left > 5400 else f"{left / 60:.0f} min"
-        guess = " (a first guess; it settles after a few hours)" if info["n"] <= 3 else ""
+        guess = " (estimated from the first hours; more precise as hours finish)" if info["n"] <= 3 else ""
         self.progress_text.setText(f"Hour {info['n']} of {info['total']} ({info['hour']}). "
                                    f"{info['picks']:,} picks in that hour. About {left_text} left{guess}.{done}")
         self.headline.setText(f"Picking: hour {info['n']:,} of {info['total']:,}. The results appear here when the "
@@ -558,15 +558,15 @@ class PickPage(QWidget):
         for m, h in heads.items():
             colour = VERDICT_COLOURS.get(h["label"], "#1D2730")
             first = first or (m, h, colour)
-            nc = h["not_credible"]
-            if h["label"] == "not credible" or not nc:
+            nc = h.get("very_high", h.get("not_credible", []))
+            if h["label"] in ("very high", "not credible") or not nc:
                 lines.append(f"<span style='color:{colour}'><b>{m}</b>: {h['median']:,.0f} picks per station "
                              f"per day. {h['text']}</span>")
             else:
                 where = ", ".join(nc[:8]) + (" and more" if len(nc) > 8 else "")
                 lines.append(f"<span style='color:{colour}'><b>{m}</b>: {h['median']:,.0f} picks per station per "
                              f"day across the network, {h['label']}. On their own, {where} "
-                             f"{'is' if len(nc) == 1 else 'are'} not credible: look at their waveforms or raise "
+                             f"{'is' if len(nc) == 1 else 'are'} very high: compare with their waveforms or raise "
                              f"this picker's threshold.</span>")
         if first:
             m, h, colour = first

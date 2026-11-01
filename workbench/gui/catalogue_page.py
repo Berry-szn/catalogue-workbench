@@ -99,7 +99,7 @@ class CataloguePage(QWidget):
         gl = QVBoxLayout(geo)
         gl.addWidget(hint("For one source and two stations a distance d apart, P arrivals cannot differ by more "
                           "than d / Vp_min, and S minus P times by more than d x (1/Vs_min - 1/Vp_max), each plus "
-                          "a margin. An event that breaks either is very likely two earthquakes read as one. The "
+                          "a margin. An event that breaks either is consistent with two earthquakes grouped as one, or with a mispick. The "
                           "velocities and margins are the ones set on the Events page, so this check and the flags "
                           "in the event table agree."))
         row = QHBoxLayout()

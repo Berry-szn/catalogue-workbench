@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QDoubleSpinBox, QHeaderView, QLabel, QSpinBox, QT
 MUTED = "color: #6B7680"
 RED = "color: #A61B1B"
 INK = "#1D2730"
-VERDICT_COLOURS = {"plausible": "#1E5F74", "high": "#8A6A00", "not credible": "#A61B1B",
+VERDICT_COLOURS = {"usual": "#1E5F74", "very high": "#A61B1B", "plausible": "#1E5F74", "high": "#8A6A00", "not credible": "#A61B1B",
                    "too little data": "#6B7680"}
 TYPE_COLOURS = {"local": "#A61B1B", "intermediate": "#B4530B", "regional": "#1E5F74",
                 "far": "#6B7680", "unknown": "#9AA3AB"}

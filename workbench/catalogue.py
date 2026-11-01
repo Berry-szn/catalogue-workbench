@@ -9,7 +9,7 @@ The checks are the ones the specification asks for:
 - geometric consistency: for one source, two stations a distance d apart cannot
   differ in P arrival by more than d / Vp_min, nor in S minus P by more than
   d x (1/Vs_min - 1/Vp_max), each plus the pick error. An event breaking either
-  is very likely two earthquakes read as one;
+  is consistent with two earthquakes grouped as one, or a mispick;
 - hour of day: real seismicity does not follow the working day, noise often does;
 - waveforms with the picks drawn on, in the waveform viewer.
 """

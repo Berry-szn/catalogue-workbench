@@ -113,7 +113,7 @@ class ComparePanel(QWidget):
         self.source.setCurrentIndex(max(i, 0))
         self.source.blockSignals(False)
         self._pickers()
-        for b in self.cat_boxes.values():
+        for b, _path in self.cat_boxes.values():      # each entry is (tick box, catalogue folder)
             self.cat_row.removeWidget(b)
             b.setParent(None)
         self.cat_boxes = {}

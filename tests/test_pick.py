@@ -12,10 +12,10 @@ from workbench.picking import PickRun, PickSettings, estimate_text, rate_table, 
 
 
 def test_verdict_thresholds():
-    assert verdict(99.9)[0] == "plausible"
+    assert verdict(99.9)[0] == "usual"
     assert verdict(100)[0] == "high" and verdict(400)[0] == "high"
-    assert verdict(400.1)[0] == "not credible"
-    assert "3.5 minutes" in verdict(1910)[1]
+    assert verdict(400.1)[0] == "very high"
+    assert "3.6 minutes" in verdict(1910)[1]
     assert verdict(None)[0] == "too little data"
 
 

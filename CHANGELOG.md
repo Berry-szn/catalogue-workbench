@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.13
+
+- Fixed: the Agreement page could stop with "QLayout.removeWidget called with wrong argument types" when it was
+  shown again after catalogues had been built (present since 1.0.4). A test now refreshes it repeatedly.
+- Neutral wording: pick rates are described as usual (under 100 picks per station per day), high (100 to 400) or
+  very high (over 400), stated with the measured rate and what can be done, instead of "plausible" and "not
+  credible". Other texts that judged rather than reported were reworded in both languages. Files written by older
+  versions with the former words are still read.
+- Corrected: over 400 picks per station per day is one pick every 3.6 minutes or more often (it said 3.5).
+
 ## 1.0.12
 
 - Combine runs (Events page, section 1): pickers from several finished runs used together, for example a picker

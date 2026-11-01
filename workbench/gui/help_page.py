@@ -211,7 +211,7 @@ Russian, applied at the next start; files the program writes stay in English.</p
 <p><b>Without the window</b>: the command line <i>catalogue-workbench</i> runs the same engine (events, compare,
 calibrate, synthetic, models, selftest).</p>"""),
     ("pickers", "Which picker when", """
-<p><b>EQTransformer</b> is the most conservative on volcanic data: the fewest picks and the most plausible rate.
+<p><b>EQTransformer</b> is the most conservative on volcanic data: the fewest picks and the lowest pick rate.
 <b>PhaseNet</b> picks more and is a good partner for a consensus. <b>VolPick</b> models are retrained on volcanic
 earthquakes and find more small events, and more false ones: check their rate. <b>PhaseNO</b> and
 <b>EdgePhase</b> look at all stations at once and need coordinates; PhaseNO is slow without a GPU.</p>
@@ -223,10 +223,10 @@ Kamchatka presets (Gorely shallow plus standard crust, Gorely-Mutnovsky local, t
 those volcanoes. <b>Supply your own</b> whenever your network has a published model: a text file of depth (km),
 Vp and Vs (km/s) per line; Vs = Vp / 1.73 when it is missing.</p>"""),
     ("results", "Reading the results", """
-<p><b>Pick rate per station per day</b>: under 100 plausible, 100 to 400 high (look at the waveforms), over 400
-not credible: one pick every 3.5 minutes per station is not seismicity.</p>
-<p><b>Local events per day</b>: a few to a few tens is plausible on a volcano network; hundreds is not, and points
-to thresholds that are too low or noise being grouped.</p>
+<p><b>Pick rate per station per day</b>: under 100 usual, 100 to 400 high (compare with the waveforms), over 400
+very high: one pick every 3.6 minutes or more often, which usually includes noise.</p>
+<p><b>Local events per day</b>: a few to a few tens is typical of a volcano network; hundreds per day usually
+indicates thresholds set too low or noise being grouped.</p>
 <p><b>Hour of day</b>: earthquakes are spread evenly over the clock; a daytime peak means traffic, machinery or
 people. <b>P to S ratio</b> should be above 1. <b>Geometric violations</b>: events that break a limit are usually
 two earthquakes read as one; open them on the Waveforms page.</p>
@@ -337,7 +337,7 @@ STEPS = [
     (1, "3. Prepare", "Leave Write prepared MiniSEED files unticked, restrict the date range to one day, check the "
                       "network code and the mapping, and press Prepare. It takes seconds: nothing is copied."),
     (2, "4. Pick", "Tick PhaseNet and EQTransformer, press Measure speed, then Pick. Read the verdict: under 100 "
-                   "picks per station per day is plausible."),
+                   "picks per station per day is the usual range."),
     (3, "5. Events", "Choose your network's velocity model, read the derived lines under Settings, and press Build "
                      "events. The catalogues go to 05_catalogue."),
     (4, "6. Agreement", "With two or more pickers, tick the ones that count and press Compare the pickers: which "

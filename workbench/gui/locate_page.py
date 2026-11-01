@@ -33,12 +33,12 @@ def sources(project):
     return out
 
 
-RANK = {"plausible": 0, "high": 1, "not credible": 2}
+RANK = {"usual": 0, "plausible": 0, "high": 1, "very high": 2, "not credible": 2}   # older files: former names
 
 
 def best_picker(project):
-    """(source, why) for the picker the Pick page judged most credible in the newest run: plausible
-    before high before not credible, then the lower pick rate. (None, "") when nothing can be judged."""
+    """(source, why) for the picker with the lowest pick-rate class in the newest run: usual before high before
+    very high, then the lower pick rate. (None, "") when nothing can be judged."""
     from ..picking import summarise_days
     runs = pick_runs(project)
     if not runs:
@@ -54,13 +54,13 @@ def best_picker(project):
         return None, ""
     _, _, m, h = min(judged, key=lambda x: (x[0], x[1]))
     rate = f"{h['median']:,.0f} picks per station per day"
-    if h["label"] == "not credible":
-        why = (f"Starting with {m}, but the Pick page judged even its {rate} not credible: look at its picks on the "
-               f"Waveforms page before trusting any location.")
+    if h["label"] in ("very high", "not credible"):
+        why = (f"Starting with {m}, although its {rate} is very high on the Pick page: inspect its picks on the "
+               f"Waveforms page before using any location.")
     elif len(judged) == 1:
         why = f"Starting with {m}, the only picker in the newest run: {rate}, {h['label']}."
     else:
-        why = (f"Starting with {m}, the picker the Pick page judged most credible: {rate}, {h['label']}. "
+        why = (f"Starting with {m}, the picker with the lowest pick-rate class on the Pick page: {rate}, {h['label']}. "
                f"Choose another to compare.")
     return f"picks:{path}|{m}", why
 
@@ -598,7 +598,7 @@ class LocatePage(QWidget):
         fig.tight_layout()
         self.map.canvas.draw_idle()
         self.map.note.setText("Grid-search positions from the hypocentre check, in the Events page's velocity model: "
-                              "good for maps and for spotting outliers, not final locations.")
+                              "suited to maps and to finding outliers; not final locations.")
         self.map.note.setStyleSheet(MUTED)
 
     def show_results(self):

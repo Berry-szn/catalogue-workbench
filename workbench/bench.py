@@ -170,8 +170,8 @@ def run_bench(data_dir, workers=DEFAULT_WORKERS, probes=MIDDLE_PROBES, verify=40
         say(f"   A full read took {per_file:.2f} s per file here, so reading every file in "
             f"full would take about {per_file * len(files) / 60:,.0f} minutes.")
     if failures:
-        say(f"   DISAGREEMENTS in {len(failures)} of {len(sample)} files. Do not trust the fast "
-            f"inventory until these are understood:")
+        say(f"   DISAGREEMENTS in {len(failures)} of {len(sample)} files. The fast "
+            f"inventory may be incomplete until these files are examined:")
         for rel, problems in failures[:20]:
             say(f"     {rel}")
             for p in problems[:6]:
