@@ -420,8 +420,6 @@
 "Move to _cleared": "Переместить в _cleared",
 "There are no results to clear.": "Нет результатов для очистки.",
 "Tick what to clear. It is moved to _cleared in the results folder, not deleted, so it can be put back; delete it there when you are sure. Pick runs that are cleared are picked again from the start.": "Отметьте, что очистить. Выбранное перемещается в папку _cleared в папке результатов, а не удаляется, поэтому его можно вернуть; удалите его там, когда будете уверены. Очищенные запуски пикировки выполняются заново с начала.",
-"Switch the language now?\nСменить язык сейчас?": "Сменить язык сейчас?",
-"Language chosen. / Язык выбран.": "Язык выбран.",
 "↻ Refresh": "↻ Обновить",
 "Read the results again; during a run, the hours finished so far": "Прочитать результаты заново; во время запуска показать уже завершённые часы",
 "Start again...": "Начать заново...",

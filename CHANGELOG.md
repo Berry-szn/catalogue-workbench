@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.10
+
+- Language: choosing English or Russian switches the running window straight away, with no second question (or as
+  soon as a running job finishes). The choice is compared with the language the window shows, not the saved one.
+  If the switch cannot be made, a message says why and that the choice applies at the next start, instead of
+  nothing happening.
+- The self-test now switches a window to Russian and back, exactly as Settings > Language does, so the switch is
+  checked inside the built Windows program at every release, not only in Python.
+
 ## 1.0.9
 
 - PyOcto can locate the merged picks: the Locate page offers "Merged picks" beside each picker, merged exactly as

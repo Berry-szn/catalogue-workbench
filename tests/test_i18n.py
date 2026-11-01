@@ -90,20 +90,36 @@ def test_help_and_walkthrough_follow_the_language(russian):
     app.processEvents()
 
 
-def test_choosing_a_language_offers_a_restart(tmp_path, monkeypatch):
+def test_choosing_a_language_switches_it_without_a_second_question(tmp_path, monkeypatch):
+    """1.0.10: the choice switches the window at once; compared with the language the window shows."""
     monkeypatch.setenv("CATALOGUE_WORKBENCH_HOME", str(tmp_path / "home"))
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     from workbench import features as FT
     from workbench.gui.main_window import MainWindow
+    i18n.load("en")
     win = MainWindow()
-    restarted = []
+    restarted, asked = [], []
     monkeypatch.setattr(win, "restart", lambda: restarted.append(True))
-    for answer, lang in ((QtWidgets.QMessageBox.No, "ru"), (QtWidgets.QMessageBox.Yes, "en")):
-        monkeypatch.setattr(QtWidgets.QMessageBox, "question", staticmethod(lambda *a, _r=answer, **k: _r))
-        assert win.edit_language(lang) == lang
-        assert FT.load_appearance()["language"] == lang, "saved either way"
-    assert restarted == [True], "restarted only when asked to"
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", staticmethod(lambda *a, **k: asked.append(a)))
+    FT.save_appearance({**FT.load_appearance(), "language": "ru"})     # saved says Russian, the window shows English
+    assert win.edit_language("ru") == "ru"
+    assert restarted == [True] and not asked, "switched at once, no second question"
+    assert win.edit_language("en") == "en" and restarted == [True], "already the language shown: nothing to do"
     win.close()
     app.processEvents()
+
+
+def test_the_self_test_switches_a_window_and_puts_everything_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("CATALOGUE_WORKBENCH_HOME", str(tmp_path / "home"))
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6.QtWidgets")
+    from workbench import features as FT
+    from workbench.selftest import _language_switch_check
+    FT.save_appearance({**FT.load_appearance(), "language": "en"})
+    i18n.load("en")
+    name, ok, detail = _language_switch_check()
+    assert ok, detail
+    assert FT.load_appearance()["language"] == "en" and i18n.language() == "en", "everything put back"
+

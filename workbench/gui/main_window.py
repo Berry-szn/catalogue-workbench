@@ -948,12 +948,14 @@ class MainWindow(QMainWindow):
             self.pick_page.apply_features()
 
     def edit_language(self, choice=None):
-        """English or Russian, applied at the next start so nothing changes half-way through a session."""
+        """English or Russian: saved, and switched in the running window straight away (or as soon as a running job
+        finishes). Compared with the language the window shows, not the saved one."""
         from PySide6.QtWidgets import QInputDialog
         from .. import features as FT
+        from .. import i18n
         from ..i18n import LANGUAGES
         names = list(LANGUAGES)
-        now = FT.load_appearance().get("language", "en")
+        now = i18n.language()
         if choice is None:
             label, ok = QInputDialog.getItem(self, "Language / Язык", "Language / Язык", [LANGUAGES[k] for k in names],
                                              names.index(now), False)
@@ -963,13 +965,8 @@ class MainWindow(QMainWindow):
         a = FT.load_appearance()
         a["language"] = choice
         FT.save_appearance(a)
-        if choice != now:
-            self.statusBar().showMessage("Language chosen. / Язык выбран.", 20000)
-            if not getattr(self, "_testing", False):
-                ans = QMessageBox.question(self, "Language / Язык",
-                                           "Switch the language now?\nСменить язык сейчас?")
-                if ans == QMessageBox.Yes:
-                    self.restart()
+        if choice != now and not getattr(self, "_testing", False):
+            self.restart()                               # no second question: the choice was just made
         return choice
 
     def clear_results(self):
@@ -994,7 +991,14 @@ class MainWindow(QMainWindow):
             return None
         self._language_pending = False
         from .app import reload_window
-        return reload_window(self)
+        try:
+            return reload_window(self)
+        except Exception as exc:                         # said plainly, never a silent failure
+            QMessageBox.warning(self, "Language / Язык",
+                                f"The language could not be switched in this window ({type(exc).__name__}: {exc}). "
+                                f"It is saved: the program starts in it next time.\n\nЯзык сохранён и будет "
+                                f"применён при следующем запуске.")
+            return None
 
     def edit_background(self):
         from .background_dialog import BackgroundDialog

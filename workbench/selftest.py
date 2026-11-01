@@ -83,6 +83,39 @@ def _locate_check():
     return len(ev) >= 4, f"{len(ev)} of 5 synthetic events located"
 
 
+def _language_switch_check():
+    """A window switched to Russian exactly as Settings > Language does, then everything put back: the language the
+    program runs in and the language saved on this computer."""
+    name = "Language switch in a running window"
+    try:
+        from PySide6.QtCore import QThread
+        from PySide6.QtWidgets import QApplication
+        app0 = QApplication.instance()
+        if app0 is not None and QThread.currentThread() is not app0.thread():
+            return None                         # windows can only be built on the main thread
+        from . import features as FT
+        from . import i18n
+        app = QApplication.instance() or QApplication(sys.argv[:1])
+        saved, was = FT.load_appearance(), i18n.language()
+        from .gui.app import reload_window
+        from .gui.main_window import MainWindow
+        old = MainWindow()
+        try:
+            FT.save_appearance({**saved, "language": "ru"})
+            new = reload_window(old)
+            app.processEvents()
+            menus = [a.text() for a in new.menuBar().actions()]
+            ok = "&Проект" in menus and "&Справка" in menus
+            new.close()
+            app.processEvents()
+            return name, ok, "menus read " + ", ".join(m.replace("&", "") for m in menus)
+        finally:
+            FT.save_appearance(saved)
+            i18n.load(was)
+    except Exception as exc:
+        return name, False, f"{type(exc).__name__}: {exc}"
+
+
 def run(out=print, pick=True):
     """Returns (all_passed, report text)."""
     lines = []
@@ -117,6 +150,12 @@ def run(out=print, pick=True):
         check("Russian interface table", False, f"{type(exc).__name__}: {exc}")
     finally:
         i18n.load(was)                          # the running interface keeps its language
+    res = _language_switch_check()
+    if res is None:
+        say("SKIP  Language switch in a running window: windows can only be built on the main thread; the "
+            "self-test run from the command line checks it")
+    else:
+        check(*res)
     tmp = Path(tempfile.mkdtemp(prefix="workbench_selftest_"))
     try:
         from obspy import read

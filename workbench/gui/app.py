@@ -149,6 +149,7 @@ def reload_window(old):
     new.move(old.pos())
     project = old.project.dir if old.project is not None else None
     new.show()                                   # the new window first, then the old one goes
+    new.statusBar().showMessage("Language switched. / Язык переключён.", 15000)
     old.hide()
     old.close()
     old.deleteLater()
