@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.11
+
+- Stations in the events (Events page, section 1): every station with picks in the chosen run, ticked by default.
+  An unticked station is left out wherever picks are grouped into events: Build events, the chance test, the
+  Agreement comparison and PyOcto; the event window and limits use only the stations in the events. The pick files
+  are never changed, so ticking a station again brings it back. Stations left out on the Prepare page were never
+  picked and do not appear. The arithmetic lines and the run card name the stations left out.
+- The eighth page is called Location.
+
 ## 1.0.10
 
 - Language: choosing English or Russian switches the running window straight away, with no second question (or as

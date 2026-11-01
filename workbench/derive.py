@@ -130,6 +130,12 @@ def resolve(s, model=None, name="", coords=None, stations=None):
                  + ("as stated." if stated_rep else f"{ms['rep_text']}."))
     lines.append(f"Distance = S minus P x {vp_rep:.2f} x {vs_rep:.2f} / ({vp_rep:.2f} - {vs_rep:.2f}) = S minus P x "
                  f"{r.km_per_s:.2f} km/s.")
+    left_out = sorted(getattr(s, "exclude_stations", None) or [])
+    if left_out:
+        lines.append(f"Stations left out of the events: {', '.join(left_out)}. Their picks stay in the pick files; "
+                     f"tick them again in section 1 to use them.")
+        if stations is not None:
+            stations = set(stations) - set(left_out)
     if coords and stations is not None:
         missing = sorted(set(stations) - set(coords))
         if missing:

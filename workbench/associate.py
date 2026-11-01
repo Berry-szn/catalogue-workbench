@@ -95,6 +95,7 @@ class AssocSettings:
     write_hq: bool = True               # the HQ catalogues (each picker's and the consensus's)
     write_consensus: bool = True        # the consensus catalogue
     consensus_pickers: list = field(default_factory=list)   # in order of priority; empty: EQTransformer, PhaseNet
+    exclude_stations: list = field(default_factory=list)    # left out wherever picks are grouped; picks kept
     consensus_min: int = 2              # a pick needs a matching pick from at least this many of them (2 or more)
     write_merged: bool = False          # the merged catalogue: every arrival any chosen picker saw, once
     merged_pickers: list = field(default_factory=list)      # empty: every picker of the run
@@ -683,6 +684,14 @@ def archive_previous(out_dir, catalogue_dir):
     return dest
 
 
+def drop_stations(df, s):
+    """The picks without the stations left out of the events (Events page, section 1). One function for every place
+    picks are grouped into events: Build events, the chance test, the Agreement comparison and PyOcto. The pick files
+    themselves are never changed."""
+    left_out = set(getattr(s, "exclude_stations", None) or [])
+    return df[~df["station"].isin(left_out)] if left_out and len(df) else df
+
+
 def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catalogue_dir=None,
             stations_df=None, inputs=None, vmodel=None):
     """Every tier the notebooks build, and, with catalogue_dir, the catalogue in the fixed LOTOS and
@@ -693,7 +702,7 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
     moved = archive_previous(out_dir, catalogue_dir)
     if moved:
         say(f"The previous run's files were moved to {moved}")
-    df = load_picks(picks_path)
+    df = drop_stations(load_picks(picks_path), s)
     df["_row"] = np.arange(len(df))
     # Station terms: grouping and every check use the corrected times; the catalogue keeps the observed times.
     terms = load_station_terms(s.station_terms_file) if getattr(s, "station_terms_file", "") else {}

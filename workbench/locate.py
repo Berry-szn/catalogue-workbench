@@ -183,6 +183,8 @@ def dist_km(lat0, lon0, la, lo):
 
 def load_source_picks(project, source):
     """source: 'picks:<path to all_picks.csv>|<model>', 'merged:<path>|<model+model>' or 'catalogue:<path>'."""
+    from .associate import AssocSettings, drop_stations
+    ev_s = AssocSettings.from_json((project.settings.get("events") if project is not None else None) or {})
     kind, _, rest = source.partition(":")
     if kind == "merged":
         # The merge exactly as Build events makes it, with the Events page's tolerance, rule and measured accuracies
@@ -190,12 +192,12 @@ def load_source_picks(project, source):
         from .merge import picks_for
         path, _, names = rest.rpartition("|")
         ev = AssocSettings.from_json((project.settings.get("events") if project is not None else None) or {})
-        df = picks_for(load_picks(path), "MERGED_" + names, ev)
+        df = picks_for(drop_stations(load_picks(path), ev), "MERGED_" + names, ev)
         return pd.DataFrame({"station": df["station"].values, "phase": df["phase"].values,
                              "time": df["epoch"].values, "probability": df["confidence"].values})
     if kind == "picks":
         path, _, model = rest.rpartition("|")
-        df = load_picks(path)
+        df = drop_stations(load_picks(path), ev_s)
         df = df[df["model"] == model]
         return pd.DataFrame({"station": df["station"].values, "phase": df["phase"].values,
                              "time": df["epoch"].values, "probability": df["confidence"].values})

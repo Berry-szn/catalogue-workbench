@@ -113,6 +113,10 @@ model.</p>""" + _rows([
         ("Hypocentre check", "flag", "Remove drops events no single source fits, and misfitting picks; Off does "
                                      "not run it, and each event then says so."),
     ]) + """
+<p><b>Stations in the events</b> (section 1) lists every station with picks in the chosen run; untick one to leave it
+out wherever picks are grouped: Build events, the chance test, the Agreement comparison and PyOcto. The pick files are
+never changed, so ticking it again brings it back. To leave a station out of picking itself, untick Keep on the
+Prepare page.</p>
 <p>The settings come in five numbered sections, in the order the work is done: picks, velocity model, grouping,
 checks, and the catalogues to write. Each extra catalogue (high-quality subset, consensus, merge) has its own box,
 written only when its title is ticked. Each Build events first moves the previous run's files into
@@ -179,7 +183,7 @@ through the list. Unpicked stations (untick <i>Only stations with picks</i>) sho
 <p>Tables and figures for any catalogue: events per day, hour of day, S minus P, depth, the geometric check, a
 comparison with another catalogue, and export to CSV and QuakeML. Filters here change what you see, never the
 catalogue.</p>"""),
-    ("locate", "Page 8, Locate (optional)", """
+    ("locate", "Page 8, Location", """
 <p><b>Method</b> chooses how: <b>PyOcto</b> groups the picks and locates them here; <b>Positions from Build
 events</b> shows the position each event got from the hypocentre check, with nothing run; <b>READ_autopick or
 LOTOS</b> lists the catalogue files those programs read; <b>NonLinLoc, HypoDD or .pks</b> exports their files. The

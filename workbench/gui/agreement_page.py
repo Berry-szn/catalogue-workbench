@@ -234,7 +234,8 @@ class AgreementPage(QWidget):
 
         def job(progress, stop):
             progress("Grouping each picker's picks and matching events")
-            df = load_picks(path)
+            from ..associate import drop_stations
+            df = drop_stations(load_picks(path), self.main.events_page.settings)
             r = analyse(df, s, ticked, n_min, mode=mode, must=must, coords=coords or None, rate_target=target,
                         utc_offset_h=offset)
             out = write(p, r, s, panels, progress=progress)

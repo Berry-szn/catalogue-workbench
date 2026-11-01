@@ -184,7 +184,7 @@ class MainWindow(QMainWindow):
         for page, name in ((self.prepare_page, "2  Prepare"), (self.pick_page, "3  Pick"),
                            (self.events_page, "4  Events"), (self.agreement_page, "5  Agreement"),
                            (self.waveforms_page, "6  Waveforms"), (self.catalogue_page, "7  Catalogue"),
-                           (self.locate_page, "8  Locate (optional)")):
+                           (self.locate_page, "8  Location")):
             self.tabs.addTab(page, name)
         self.tabs.currentChanged.connect(self._tab_changed)
         self.next_btn = QPushButton("")

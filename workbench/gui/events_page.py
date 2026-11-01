@@ -64,6 +64,16 @@ class EventsPage(QWidget):
         self.picker_lay.setContentsMargins(0, 0, 0, 0)
         self.picker_boxes = {}
         form.addRow("Build events for", self.picker_row)
+        from PySide6.QtWidgets import QListWidget
+        self.station_list = QListWidget()
+        self.station_list.setMaximumHeight(110)
+        self.station_list.setFlow(QListWidget.LeftToRight)
+        self.station_list.setWrapping(True)
+        self.station_list.itemChanged.connect(self._edited)
+        self.station_note = QLabel("")
+        self.station_note.setWordWrap(True)
+        form.addRow("Stations in the events", self.station_list)
+        form.addRow("", self.station_note)
         self.dedup = dspin(0, 10, 1.0, 0.1, 1, " s")
         self.mode = QComboBox()
         self.mode.addItem("From the station geometry", "array")
@@ -404,6 +414,7 @@ class EventsPage(QWidget):
             except Exception as exc:                    # say why the picker boxes are empty, never silently
                 self.main.statusBar().showMessage(f"The pickers of {path} could not be read: {exc}", 15000)
         self._sync_chance_merge()
+        self._fill_stations()
         self._show_geometry()
 
     def _sync_chance_merge(self):
@@ -421,14 +432,49 @@ class EventsPage(QWidget):
             self.chance_model.setCurrentIndex(i)
         self.chance_model.blockSignals(False)
 
-    def _picked_stations(self):
+    def _all_picked_stations(self):
+        """Every station with picks in the chosen run (stations left out on the Prepare page were never picked)."""
         path = self.source.currentData()
         if path:
+            if getattr(self, "_stations_cache", (None, None))[0] == path:
+                return set(self._stations_cache[1])
             try:
-                return set(pd.read_csv(path, usecols=["station"], dtype=str)["station"].unique())
+                got = set(pd.read_csv(path, usecols=["station"], dtype=str)["station"].dropna().unique())
             except Exception:
                 return None
+            self._stations_cache = (path, got)
+            return set(got)
         return None
+
+    def _picked_stations(self):
+        """The stations used in the events: those with picks, minus those left out in section 1."""
+        got = self._all_picked_stations()
+        if got is None:
+            return None
+        return got - set(getattr(self.settings, "exclude_stations", None) or [])
+
+    def _fill_stations(self):
+        from PySide6.QtCore import Qt as _Qt
+        from PySide6.QtWidgets import QListWidgetItem
+        allst = sorted(self._all_picked_stations() or [])
+        left_out = set(getattr(self.settings, "exclude_stations", None) or [])
+        self.station_list.blockSignals(True)
+        self.station_list.clear()
+        for st in allst:
+            it = QListWidgetItem(st)
+            it.setFlags(it.flags() | _Qt.ItemIsUserCheckable)
+            it.setCheckState(_Qt.Unchecked if st in left_out else _Qt.Checked)
+            self.station_list.addItem(it)
+        self.station_list.blockSignals(False)
+        self._station_summary()
+
+    def _station_summary(self):
+        allst = [self.station_list.item(i).text() for i in range(self.station_list.count())]
+        out = [s for s in allst if s in set(getattr(self.settings, "exclude_stations", None) or [])]
+        self.station_note.setText(
+            (f"{len(allst) - len(out)} of {len(allst)} stations used"
+             + (f"; left out: {', '.join(out)}." if out else ".")
+             + " The picks themselves are not changed.") if allst else "")
 
     def current_model(self):
         from ..locate import LocateSettings
@@ -668,6 +714,11 @@ class EventsPage(QWidget):
         s.hypo_confidence = self.hypo_conf.value()
         s.write_hq, s.write_consensus = self.write_hq.isChecked(), self.write_cons.isChecked()
         s.write_merged, s.merge_rule = self.write_merged.isChecked(), self.merge_rule.currentData() or "accuracy"
+        if self.station_list.count():
+            from PySide6.QtCore import Qt as _Qt
+            s.exclude_stations = sorted(self.station_list.item(i).text() for i in range(self.station_list.count())
+                                        if self.station_list.item(i).checkState() != _Qt.Checked)
+            self._station_summary()
         if self.merge_boxes:
             chosen = [m for m, b in self.merge_boxes.items() if b.isChecked()]
             s.merged_pickers = [] if len(chosen) == len(self.merge_boxes) else chosen
@@ -739,8 +790,9 @@ class EventsPage(QWidget):
 
         def job(progress, stop):
             from ..associate import settings_for
+            from ..associate import drop_stations
             from ..merge import picks_for
-            df = load_picks(path)
+            df = drop_stations(load_picks(path), s)
             sm = settings_for(s, model, coords, model_table, set(df["station"]))[0]
             return model, chance_test(picks_for(df, model, s), sm, coords=coords, progress=progress, stop=stop)
 

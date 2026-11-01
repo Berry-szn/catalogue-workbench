@@ -438,7 +438,8 @@
 "Choose the manual picks and at least one picker or catalogue.": "Выберите ручные пики и хотя бы один пикер или каталог.",
 "Search sources down to the first layer at": "Искать источники до первого слоя со скоростью",
 "All stations together, before association. Check sudden jumps on the Waveforms page. A gap is a day with no picks: not picked yet, or no data.": "Все станции вместе, до группировки. Резкие скачки проверьте на странице «Сейсмограммы». Разрыв означает день без пиков: ещё не обработан или нет данных.",
-"Stopping: the hour in progress is left to be picked again, then the results of the finished hours are written. Finished hours are kept.": "Остановка: текущий час будет обработан заново позже, затем записываются результаты завершённых часов. Завершённые часы сохраняются."
+"Stopping: the hour in progress is left to be picked again, then the results of the finished hours are written. Finished hours are kept.": "Остановка: текущий час будет обработан заново позже, затем записываются результаты завершённых часов. Завершённые часы сохраняются.",
+"Stations in the events": "Станции в событиях"
 },
 "patterns": [
 [
@@ -470,10 +471,6 @@
 "{0}  Каталог"
 ],
 [
-"(\\d+)  Locate \\(optional\\)",
-"{0}  Локализация (по желанию)"
-],
-[
 "Picking: hour ([\\d,]+) of ([\\d,]+)\\. The results appear here when the run stops or finishes\\.",
 "Пикировка: час {0} из {1}. Результаты появятся здесь, когда запуск остановится или завершится."
 ],
@@ -484,6 +481,10 @@
 [
 "Visibility: (\\d+) per cent",
 "Видимость: {0} %"
+],
+[
+"(\\d+)  Location",
+"{0}  Локализация"
 ]
 ]
 }
