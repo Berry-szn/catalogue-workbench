@@ -116,7 +116,23 @@ def picks_for(df, name, s):
     was built."""
     if not str(name).startswith("MERGED_"):
         return df[df["model"] == name]
-    names = str(name)[len("MERGED_"):].split("+")
+    names, rule = parse_merge_label(name)
+    if not str(name).endswith("_confidence"):
+        rule = s.merge_rule if str(name) == merge_label(names, s.merge_rule) else rule
     sel = df[df["model"].isin(names)]
-    keep, _, _ = merge_picks(sel, s.dedup_s, s.merge_rule, measured_errors(s, names))
+    keep, _, _ = merge_picks(sel, s.dedup_s, rule, measured_errors(s, names))
     return df.loc[keep].assign(model=name)
+
+
+def merge_label(names, rule="accuracy"):
+    """The catalogue name of a merge: its pickers, and its rule when it is not the default."""
+    return "MERGED_" + "+".join(names) + ("_confidence" if rule == "confidence" else "")
+
+
+def parse_merge_label(label):
+    """(pickers, rule) from a merged catalogue's name."""
+    body = str(label)[len("MERGED_"):]
+    rule = "accuracy"
+    if body.endswith("_confidence"):
+        body, rule = body[: -len("_confidence")], "confidence"
+    return body.split("+"), rule

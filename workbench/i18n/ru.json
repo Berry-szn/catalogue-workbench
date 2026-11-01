@@ -439,7 +439,17 @@
 "Search sources down to the first layer at": "Искать источники до первого слоя со скоростью",
 "All stations together, before association. Check sudden jumps on the Waveforms page. A gap is a day with no picks: not picked yet, or no data.": "Все станции вместе, до группировки. Резкие скачки проверьте на странице «Сейсмограммы». Разрыв означает день без пиков: ещё не обработан или нет данных.",
 "Stopping: the hour in progress is left to be picked again, then the results of the finished hours are written. Finished hours are kept.": "Остановка: текущий час будет обработан заново позже, затем записываются результаты завершённых часов. Завершённые часы сохраняются.",
-"Stations in the events": "Станции в событиях"
+"Stations in the events": "Станции в событиях",
+"Combine runs...": "Объединить запуски...",
+"Combine runs": "Объединить запуски",
+"Pickers from several finished runs together, without picking again": "Пикеры из нескольких завершённых запусков вместе, без повторной пикировки",
+"Tick two or more finished runs. Their pickers are used together, without picking again; the runs are not changed. A picker in more than one run is numbered in the later ones.": "Отметьте два или более завершённых запуска. Их пикеры используются вместе, без повторной пикировки; запуски не меняются. Пикер, который есть в нескольких запусках, нумеруется в более поздних.",
+"Add this merge": "Добавить это объединение",
+"Add this consensus": "Добавить этот консенсус",
+"Remove": "Убрать",
+"Also write": "Также записать",
+"Set the pickers above, then Add: each added combination is written as its own catalogue as well, named by what it contains.": "Задайте пикеры выше и нажмите «Добавить»: каждая добавленная комбинация записывается ещё и как отдельный каталог, названный по своему содержимому.",
+"Tick at least two runs to combine.": "Отметьте хотя бы два запуска для объединения."
 },
 "patterns": [
 [

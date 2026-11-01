@@ -18,7 +18,9 @@ from .common import MUTED, FigurePane, dspin, fill_table, hint, ispin, style_axe
 
 
 def pick_runs(project):
-    """[(label, path to all_picks.csv)] for every pick run on disk, newest first."""
+    """[(label, path to all_picks.csv)] for every pick run on disk, newest first (combined runs refreshed first)."""
+    from ..picking import refresh_combined
+    refresh_combined(project)
     out = []
     for f in sorted(glob.glob(str(project.dir / "02_picks" / "*" / "all_picks.csv")),
                     key=os.path.getmtime, reverse=True):
@@ -58,7 +60,13 @@ class EventsPage(QWidget):
         # 1 Picks
         _, form = section("1  Picks")
         self.source = QComboBox()
-        form.addRow("Picks", self.source)
+        self.combine_btn = QPushButton("Combine runs...")
+        self.combine_btn.setToolTip("Pickers from several finished runs together, without picking again")
+        self.combine_btn.clicked.connect(self.combine_runs)
+        srow = QHBoxLayout()
+        srow.addWidget(self.source, 1)
+        srow.addWidget(self.combine_btn)
+        form.addRow("Picks", srow)
         self.picker_row = QWidget()
         self.picker_lay = QHBoxLayout(self.picker_row)
         self.picker_lay.setContentsMargins(0, 0, 0, 0)
@@ -168,6 +176,8 @@ class EventsPage(QWidget):
         cf.addRow("Pickers", self.cons_row)
         cf.addRow("", self.cons_min)
         cf.addRow("Agree within", self.match)
+        self.more_cons, self.add_cons_btn, self.del_cons_btn = self._more_row(cf, "Add this consensus",
+                                                                              self._add_cons, self._del_cons)
         cf.addRow("", hint("A pick goes into the consensus when at least that many of the ticked pickers have a pick "
                            "at the same station and phase within the matching tolerance; its time comes from the "
                            "first ticked picker, in the order shown, that has it."))
@@ -182,6 +192,8 @@ class EventsPage(QWidget):
         self.merge_rule.currentIndexChanged.connect(self._edited)
         mf.addRow("Pickers", self.merge_row)
         mf.addRow("Rule", self.merge_rule)
+        self.more_merges, self.add_merge_btn, self.del_merge_btn = self._more_row(mf, "Add this merge",
+                                                                                  self._add_merge, self._del_merge)
         mf.addRow("", hint("Every arrival any ticked picker saw, each once, merged before grouping, so events are "
                            "seen on more stations; false picks of every picker come too, so compare it with each "
                            "picker and with the chance test. Two picks of one station and phase within Merge "
@@ -415,6 +427,7 @@ class EventsPage(QWidget):
                 self.main.statusBar().showMessage(f"The pickers of {path} could not be read: {exc}", 15000)
         self._sync_chance_merge()
         self._fill_stations()
+        self._show_more()
         self._show_geometry()
 
     def _sync_chance_merge(self):
@@ -431,6 +444,118 @@ class EventsPage(QWidget):
         if i >= 0:
             self.chance_model.setCurrentIndex(i)
         self.chance_model.blockSignals(False)
+
+    # -------------------------------------------------------------- several merges and consensus catalogues
+
+    def _more_row(self, form, add_text, add, remove):
+        from PySide6.QtWidgets import QListWidget
+        lst = QListWidget()
+        lst.setMaximumHeight(70)
+        b_add, b_del = QPushButton(add_text), QPushButton("Remove")
+        b_add.clicked.connect(add)
+        b_del.clicked.connect(remove)
+        row = QHBoxLayout()
+        row.addWidget(b_add)
+        row.addWidget(b_del)
+        row.addStretch(1)
+        form.addRow("Also write", lst)
+        form.addRow("", row)
+        form.addRow("", hint("Set the pickers above, then Add: each added combination is written as its own catalogue "
+                             "as well, named by what it contains."))
+        return lst, b_add, b_del
+
+    @staticmethod
+    def _cons_label(c, default_within):
+        n = len(c["pickers"])
+        w = float(c.get("within", default_within))
+        return (f"CONSENSUS_{int(c['min'])}of{n}_{'+'.join(c['pickers'])}"
+                + (f"_within{w:g}s" if w != AssocSettings().match_s else ""))
+
+    def _show_more(self):
+        from ..merge import merge_label
+        self.more_merges.clear()
+        for c in self.settings.extra_merges or []:
+            self.more_merges.addItem(merge_label(c["pickers"], c.get("rule", "accuracy")))
+        self.more_cons.clear()
+        for c in self.settings.extra_consensus or []:
+            self.more_cons.addItem(self._cons_label(c, self.settings.match_s))
+
+    def _add_merge(self):
+        names = [m for m, b in self.merge_boxes.items() if b.isChecked()]
+        if len(names) < 2:
+            return None
+        c = {"pickers": names, "rule": self.merge_rule.currentData() or "accuracy"}
+        if c not in (self.settings.extra_merges or []):
+            self.settings.extra_merges = list(self.settings.extra_merges or []) + [c]
+        self._show_more()
+        self._edited()
+        return c
+
+    def _del_merge(self):
+        i = self.more_merges.currentRow()
+        if i >= 0:
+            self.settings.extra_merges = [c for k, c in enumerate(self.settings.extra_merges) if k != i]
+            self._show_more()
+            self._edited()
+
+    def _add_cons(self):
+        names = [m for m, b in self.cons_boxes.items() if b.isChecked()]
+        if len(names) < 2:
+            return None
+        c = {"pickers": names, "min": min(self.cons_min.value(), len(names)), "within": float(self.match.value())}
+        if c not in (self.settings.extra_consensus or []):
+            self.settings.extra_consensus = list(self.settings.extra_consensus or []) + [c]
+        self._show_more()
+        self._edited()
+        return c
+
+    def _del_cons(self):
+        i = self.more_cons.currentRow()
+        if i >= 0:
+            self.settings.extra_consensus = [c for k, c in enumerate(self.settings.extra_consensus) if k != i]
+            self._show_more()
+            self._edited()
+
+    # -------------------------------------------------------------- combined pick runs
+
+    def combine_runs(self):
+        """Choose finished runs to use together; the combined run then appears in Picks on every page."""
+        from PySide6.QtCore import Qt as _Qt
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QListWidget, QListWidgetItem, QVBoxLayout
+        from ..picking import combine_runs
+        if self.project is None:
+            return None
+        runs = [lab for lab, _ in pick_runs(self.project) if not lab.startswith("Combined_")]
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Combine runs")
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(hint("Tick two or more finished runs. Their pickers are used together, without picking again; "
+                           "the runs are not changed. A picker in more than one run is numbered in the later ones."))
+        lst = QListWidget()
+        for r in runs:
+            it = QListWidgetItem(r)
+            it.setFlags(it.flags() | _Qt.ItemIsUserCheckable)
+            it.setCheckState(_Qt.Unchecked)
+            lst.addItem(it)
+        lay.addWidget(lst)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        self._combine_dialog = dlg
+        if dlg.exec() != QDialog.Accepted:
+            return None
+        chosen = [lst.item(i).text() for i in range(lst.count()) if lst.item(i).checkState() == _Qt.Checked]
+        if len(chosen) < 2:
+            self.main.statusBar().showMessage("Tick at least two runs to combine.", 10000)
+            return None
+        path = combine_runs(self.project, chosen)
+        self.refresh()
+        i = self.source.findData(str(path))
+        if i >= 0:
+            self.source.setCurrentIndex(i)
+        self.main.picks_changed()
+        return path
 
     def _all_picked_stations(self):
         """Every station with picks in the chosen run (stations left out on the Prepare page were never picked)."""

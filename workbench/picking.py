@@ -827,3 +827,57 @@ __all__ = ["PickSettings", "PickRun", "measure_speed", "estimate_text", "device_
            "load_result", "summarise_days", "days_between", "model_label", "KNOWN_WEIGHTS", "PICKERS",
            "MULTISTATION", "run_model", "DEFAULT_THRESH", "thresholds", "read_prepared",
            "files_for", "read_window", "date", "timedelta"]
+
+
+def combine_runs(project, runs):
+    """One set of picks from several finished runs, so pickers picked at different times can be grouped, merged and
+    confirmed together; nothing is picked again and the runs are not changed. A picker that appears in more than one
+    run keeps its name in the first and gets a number in the others (PhaseNet_2). Returns the combined pick file."""
+    import json
+    d = project.dir / "02_picks"
+    out = d / ("Combined_" + "_and_".join(runs))
+    frames, seen, renamed, cover = [], set(), {}, {}
+    for k, r in enumerate(runs, 1):
+        p = pd.read_csv(d / r / "all_picks.csv", dtype={"station": str, "trace_id": str})
+        mapping = {}
+        for m in sorted(p["model"].dropna().unique()):
+            new = m if m not in seen else f"{m}_{k}"
+            mapping[m] = new
+            seen.add(new)
+            if new != m:
+                renamed[f"{m} ({r})"] = new
+        p["model"] = p["model"].map(mapping)
+        t = pd.to_datetime(p["time_UTC"], utc=True, format="mixed") if len(p) else pd.Series(dtype="datetime64[ns, UTC]")
+        cover[r] = {"first_day": t.min().strftime("%Y-%m-%d") if len(t) else "",
+                    "last_day": t.max().strftime("%Y-%m-%d") if len(t) else "", "picks": int(len(p)),
+                    "pickers": [mapping[m] for m in sorted(mapping)]}
+        frames.append(p)
+    out.mkdir(parents=True, exist_ok=True)
+    allp = pd.concat(frames, ignore_index=True).sort_values("time_UTC")
+    allp.to_csv(out / "all_picks.csv", index=False)
+    (out / "combined.json").write_text(json.dumps({"runs": list(runs), "renamed": renamed, "covers": cover},
+                                                  indent=1), encoding="utf-8")
+    lines = [f"# {out.name}", "", "The picks of these runs together; nothing was picked again and the runs are not "
+             "changed. Built again by itself whenever one of the runs changes.", ""]
+    lines += [f"- {r}: {c['first_day']} to {c['last_day']}, {c['picks']:,} picks, pickers {', '.join(c['pickers'])}"
+              for r, c in cover.items()]
+    if renamed:
+        lines += ["", "A picker in more than one run is numbered in the later runs:"] + \
+                 [f"- {a} is {b}" for a, b in renamed.items()]
+    (out / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out / "all_picks.csv"
+
+
+def refresh_combined(project):
+    """Build a combined run again when one of its runs has changed (for example a run that picked more hours)."""
+    import json
+    for f in (project.dir / "02_picks").glob("*/combined.json"):
+        try:
+            runs = json.loads(f.read_text(encoding="utf-8"))["runs"]
+            mine = f.parent / "all_picks.csv"
+            srcs = [project.dir / "02_picks" / r / "all_picks.csv" for r in runs]
+            if all(p.exists() for p in srcs) and (not mine.exists() or
+                                                   max(p.stat().st_mtime for p in srcs) > mine.stat().st_mtime):
+                combine_runs(project, runs)
+        except (OSError, ValueError, KeyError):
+            continue

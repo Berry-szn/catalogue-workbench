@@ -96,6 +96,8 @@ class AssocSettings:
     write_consensus: bool = True        # the consensus catalogue
     consensus_pickers: list = field(default_factory=list)   # in order of priority; empty: EQTransformer, PhaseNet
     exclude_stations: list = field(default_factory=list)    # left out wherever picks are grouped; picks kept
+    extra_merges: list = field(default_factory=list)        # more merges: [{"pickers": [...], "rule": ...}]
+    extra_consensus: list = field(default_factory=list)     # more consensus: [{"pickers": [...], "min": n, "within": s}]
     consensus_min: int = 2              # a pick needs a matching pick from at least this many of them (2 or more)
     write_merged: bool = False          # the merged catalogue: every arrival any chosen picker saw, once
     merged_pickers: list = field(default_factory=list)      # empty: every picker of the run
@@ -274,8 +276,8 @@ def settings_for(s, picker, coords=None, vmodel=None, stations=None):
     if not pm and str(picker).startswith("MERGED_"):
         # A merged catalogue: the largest measured margins of the pickers it merges, wherever it is used (Build
         # events, the exports, the chance test), so all of them work with the same pick errors.
-        from .merge import by_picker_margins
-        pm = by_picker_margins(s, str(picker)[len("MERGED_"):].split("+"))
+        from .merge import by_picker_margins, parse_merge_label
+        pm = by_picker_margins(s, parse_merge_label(picker)[0])
     if not pm:
         return s, None
     from .derive import resolve
@@ -692,6 +694,25 @@ def drop_stations(df, s):
     return df[~df["station"].isin(left_out)] if left_out and len(df) else df
 
 
+def _consensus_tiers(cons_name, names, cons_min, within, s, out_dir, tiers, say, stop, read_catalogue,
+                     events_from_catalogue, write_tier, hq):
+    """One consensus configuration's catalogues: named CONSENSUS_... (the Events page's own consensus keeps the names
+    it always had; each further configuration is named by its pickers, minimum and tolerance)."""
+    if len(names) < 2 or not 2 <= cons_min <= len(names) or (stop and stop.is_set()):
+        return
+    say(f"Building the consensus: picks confirmed by at least {cons_min} of {', '.join(names)}")
+    agreed, n_all, n_agreed = consensus_n(
+        {m: read_catalogue(os.path.join(out_dir, f"catalogue_{m}_RAW.csv")) for m in names}, cons_min, within)
+    cons = events_from_catalogue(agreed, s)
+    for t in s.class_names:
+        tiers.append(write_tier([e for e in cons if e["type"] == t], f"{cons_name}_{t.upper()}", out_dir, s))
+    tiers.append(write_tier([e for e in cons if e["type"] != "unclassified"], f"{cons_name}_ALL", out_dir, s))
+    if s.write_hq:
+        tiers.append(write_tier(hq(cons, s), f"{cons_name}_HQ", out_dir, s))
+    tiers[-1]["agreement"] = (f"{n_agreed:,} of {n_all:,} picks confirmed by at least {cons_min} of "
+                              f"{', '.join(names)} within {within:g} s; times from the first of them with the pick")
+
+
 def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catalogue_dir=None,
             stations_df=None, inputs=None, vmodel=None):
     """Every tier the notebooks build, and, with catalogue_dir, the catalogue in the fixed LOTOS and
@@ -718,15 +739,21 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
             f"{big[1]:+.3f} s ({big[0][0]} {big[0][1]}); grouping and the checks use corrected times, the catalogue "
             f"files the observed times."]
     # The merged picks join the run as one more picker, so they get exactly the same grouping, checks and files.
-    merged_label, merge_rep, merge_src = None, None, None
-    if getattr(s, "write_merged", False):
-        mnames = [m for m in (s.merged_pickers or sorted(df["model"].unique())) if m in set(df["model"])]
-        if len(mnames) >= 2:
-            from .merge import measured_errors, merge_picks, report_text
+    merged_runs = []                                   # (label, report, sources), one per merge configuration
+    merge_configs = ([{"pickers": s.merged_pickers, "rule": s.merge_rule}] if getattr(s, "write_merged", False) else [])
+    merge_configs += list(getattr(s, "extra_merges", None) or [])
+    base = df
+    for mc in merge_configs:
+        mnames = [m for m in (mc.get("pickers") or sorted(base["model"].unique())) if m in set(base["model"])]
+        rule = mc.get("rule", "accuracy")
+        from .merge import measured_errors, merge_label, merge_picks, report_text
+        label = merge_label(mnames, rule)
+        if len(mnames) >= 2 and label not in [r[0] for r in merged_runs]:
             say(f"Merging the picks of {', '.join(mnames)}")
-            keep, merge_src, merge_rep = merge_picks(df[df["model"].isin(mnames)], s.dedup_s, s.merge_rule,
+            keep, merge_src, merge_rep = merge_picks(base[base["model"].isin(mnames)], s.dedup_s, rule,
                                                     measured_errors(s, mnames))
-            merged_label = "MERGED_" + "+".join(mnames)
+            merged_label = label
+            merged_runs.append((merged_label, merge_rep, merge_src))
             add = df.loc[keep].copy()
             add["model"] = merged_label
             if terms:
@@ -764,7 +791,7 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
     for model in sorted(df["model"].unique()):
         if stop and stop.is_set():
             break
-        if s.pickers and model not in s.pickers and model != merged_label:
+        if s.pickers and model not in s.pickers and model not in [r[0] for r in merged_runs]:
             continue
         mdf = df[df["model"] == model]
         mdfc = dfc[dfc["model"] == model]
@@ -803,25 +830,20 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
             tiers.append(write_tier(hq(ev, sp), f"{model}_HQ", out_dir, sp))
     eqt = next((m for m in raw if m.startswith("EQT")), None)
     pnt = next((m for m in raw if m.startswith("PhaseNet") and "-own-" not in m), None)
-    names = [m for m in (s.consensus_pickers or [eqt, pnt]) if m in raw]
-    if s.write_consensus and len(names) >= 2 and 2 <= s.consensus_min <= len(names) and not (stop and stop.is_set()):
-        say(f"Building the consensus: picks confirmed by at least {s.consensus_min} of {', '.join(names)}"
-            if s.consensus_min > 1 else f"Merging the picks of {', '.join(names)}")
-        agreed, n_all, n_agreed = consensus_n(
-            {m: read_catalogue(os.path.join(out_dir, f"catalogue_{m}_RAW.csv")) for m in names}, s.consensus_min, s.match_s)
-        cons = events_from_catalogue(agreed, s)
-        for t in s.class_names:
-            tiers.append(write_tier([e for e in cons if e["type"] == t], f"CONSENSUS_{t.upper()}", out_dir, s))
-        tiers.append(write_tier([e for e in cons if e["type"] != "unclassified"], "CONSENSUS_ALL", out_dir, s))
-        if s.write_hq:
-            tiers.append(write_tier(hq(cons, s), "CONSENSUS_HQ", out_dir, s))
-        tiers[-1]["agreement"] = (
-            (f"{n_agreed:,} of {n_all:,} picks confirmed by at least {s.consensus_min} of {', '.join(names)} within "
-             f"{s.match_s:g} s; times from the first of them with the pick") if s.consensus_min > 1 else
-            (f"merged: the picks of {', '.join(names)}, each arrival kept once ({n_agreed:,} of {n_all:,} picks), from "
-             f"the first of them with the pick; not confirmed by more than one picker"))
-    if merged_label and merge_src is not None:
-        import json as _json
+    cons_configs = ([("CONSENSUS", [m for m in (s.consensus_pickers or [eqt, pnt]) if m in raw], s.consensus_min,
+                      s.match_s)] if s.write_consensus else [])
+    for cc in getattr(s, "extra_consensus", None) or []:
+        cn = [m for m in (cc.get("pickers") or []) if m in raw]
+        within = float(cc.get("within", s.match_s))
+        lab = (f"CONSENSUS_{int(cc.get('min', 2))}of{len(cn)}_{'+'.join(cn)}"
+               + (f"_within{within:g}s" if within != AssocSettings().match_s else ""))
+        if lab not in [c[0] for c in cons_configs]:
+            cons_configs.append((lab, cn, int(cc.get("min", 2)), within))
+    for cons_name, names, cons_min, cons_within in cons_configs:
+        _consensus_tiers(cons_name, names, cons_min, cons_within, s, out_dir, tiers, say, stop, read_catalogue,
+                         events_from_catalogue, write_tier, hq)
+    import json as _json
+    for merged_label, merge_rep, merge_src in merged_runs:
         for folder in [out_dir] + ([os.path.join(str(catalogue_dir), "catalogues", merged_label)] if catalogue_dir else []):
             if os.path.isdir(folder):
                 merge_src.assign(time_UTC=pd.to_datetime(merge_src["epoch"], unit="s", utc=True).dt.strftime(

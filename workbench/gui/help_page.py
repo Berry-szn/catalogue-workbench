@@ -113,6 +113,11 @@ model.</p>""" + _rows([
         ("Hypocentre check", "flag", "Remove drops events no single source fits, and misfitting picks; Off does "
                                      "not run it, and each event then says so."),
     ]) + """
+<p><b>Combine runs</b> (section 1) uses pickers from several finished runs together, for example a picker added
+later, without picking again; the combined run appears in Picks on every page and is built again by itself when one
+of its runs changes. In the merge and consensus boxes, <b>Add</b> writes the combination set there as a catalogue of
+its own as well, named by what it contains (for example MERGED_EQT+VolPick, CONSENSUS_2of3_...), so several
+combinations are built together and can be compared.</p>
 <p><b>Stations in the events</b> (section 1) lists every station with picks in the chosen run; untick one to leave it
 out wherever picks are grouped: Build events, the chance test, the Agreement comparison and PyOcto. The pick files are
 never changed, so ticking it again brings it back. To leave a station out of picking itself, untick Keep on the

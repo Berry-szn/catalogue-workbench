@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.12
+
+- Combine runs (Events page, section 1): pickers from several finished runs used together, for example a picker
+  added later, without picking again; the runs are not changed. The combined run appears in Picks on every page, is
+  built again by itself when one of its runs changes, and its README gives each run's days, picks and pickers. A
+  picker present in more than one run keeps its name in the first and is numbered in the others (PhaseNet_2).
+- Several merges and consensus catalogues in one build: Add, in the merge and consensus boxes, writes the
+  combination set there as a catalogue of its own as well, named by what it contains (MERGED_EQT+VolPick,
+  MERGED_..._confidence for the confidence rule, CONSENSUS_2of3_..._within1s when the tolerance is not the default).
+  Each merge keeps its own record of sources; the Events page's own consensus keeps the names it always had. The
+  margins and the chance test read the pickers and rule from a merged catalogue's name.
+
 ## 1.0.11
 
 - Stations in the events (Events page, section 1): every station with picks in the chosen run, ticked by default.
