@@ -525,7 +525,7 @@ class EventsPage(QWidget):
         from ..picking import combine_runs
         if self.project is None:
             return None
-        runs = [lab for lab, _ in pick_runs(self.project) if not lab.startswith("Combined_")]
+        runs = [lab for lab, _ in pick_runs(self.project) if not lab.startswith(("Combined_", "Joined_"))]
         dlg = QDialog(self)
         dlg.setWindowTitle("Combine runs")
         lay = QVBoxLayout(dlg)
@@ -538,6 +538,14 @@ class EventsPage(QWidget):
             it.setCheckState(_Qt.Unchecked)
             lst.addItem(it)
         lay.addWidget(lst)
+        from PySide6.QtWidgets import QComboBox as _QComboBox
+        mode = _QComboBox()
+        mode.addItem("A picker in several runs: keep them apart, numbered (to compare them)", False)
+        mode.addItem("A picker in several runs: join them as one picker (runs covering different days)", True)
+        lay.addWidget(mode)
+        lay.addWidget(hint("Joining cuts every part to the highest of their thresholds, so all days are alike; a day "
+                           "covered by two runs is taken from the run listed first."))
+        self._combine_mode = mode
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
@@ -549,7 +557,7 @@ class EventsPage(QWidget):
         if len(chosen) < 2:
             self.main.statusBar().showMessage("Tick at least two runs to combine.", 10000)
             return None
-        path = combine_runs(self.project, chosen)
+        path = combine_runs(self.project, chosen, join=bool(mode.currentData()))
         self.refresh()
         i = self.source.findData(str(path))
         if i >= 0:

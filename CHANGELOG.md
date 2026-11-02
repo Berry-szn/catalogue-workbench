@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.15
+
+- Pick page, Show: every run in the project, including imported and combined runs, with its pick rate, threshold
+  sweep and picks per day. Imported and combined runs have estimated rates (each station-day with picks counts as
+  a full day of data), and the page says so.
+- Combine runs can join the same picker from several runs into one picker, for runs covering different days (for
+  example days picked here added to days picked in a notebook). Spellings such as VolPick_EQTransformer and
+  VolPick-EQT count as the same picker; every part is cut to the highest of their thresholds; a day covered by two
+  runs is taken from the run listed first; the README lists each part. Keeping them apart (numbered) is unchanged.
+- Import picks suggests the names this program uses (EQTransformer as EQT, VolPick_PhaseNet as VolPick-PhaseNet).
+
 ## 1.0.14
 
 - Import picks (Pick page and Project menu): picks made elsewhere, for example in a notebook, become a pick run.

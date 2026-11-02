@@ -61,6 +61,9 @@ cut and resampling in memory.</p>""" + _rows([
 <p><b>Needs:</b> a plan or prepared files. <b>Gives:</b> picks per hour, the pick rate per station per day with a
 verdict, a threshold sweep and picks per day. Press <b>Measure speed</b> first: it times the chosen pickers on your
 data and estimates the run.</p>
+<p><b>Show</b>, above the results, lists every run in the project, including imported and combined ones, with its
+pick rate, threshold sweep and picks per day. A run picked here has measured rates; for an imported or combined run
+the rates are estimated, each station-day with picks counting as a full day of data.</p>
 <p><b>Import picks</b> (also in the Project menu) uses picks made elsewhere, for example in a notebook, as a pick
 run. Columns are recognised by name (station or sta, phase, time or time_UTC, prob or confidence, picker or model);
 otherwise you match them by hand. Choose which pickers to import, each one's threshold and its name here, then the
@@ -120,6 +123,10 @@ model.</p>""" + _rows([
         ("Hypocentre check", "flag", "Remove drops events no single source fits, and misfitting picks; Off does "
                                      "not run it, and each event then says so."),
     ]) + """
+<p>When combining runs, a picker found in several runs can be kept apart (numbered, to compare the runs) or
+<b>joined</b> into one picker, for runs covering different days, such as days picked here added to days picked in a
+notebook. Joining cuts every part to the highest of their thresholds, so all days are alike, and a day covered by two
+runs is taken from the run listed first.</p>
 <p><b>Combine runs</b> (section 1) uses pickers from several finished runs together, for example a picker added
 later, without picking again; the combined run appears in Picks on every page and is built again by itself when one
 of its runs changes. In the merge and consensus boxes, <b>Add</b> writes the combination set there as a catalogue of

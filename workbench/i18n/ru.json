@@ -476,7 +476,12 @@
 "Reading the pick files...": "Чтение файлов пиков...",
 "Pick files to import": "Файлы пиков для импорта",
 "Import stopped; nothing was kept.": "Импорт остановлен; ничего не сохранено.",
-"No P or S picks were found in these files.": "В этих файлах не найдено пиков P или S."
+"No P or S picks were found in these files.": "В этих файлах не найдено пиков P или S.",
+"Show: the run for these settings": "Показать: запуск для этих настроек",
+"Any run in this project, including imported and combined ones": "Любой запуск проекта, включая импортированные и объединённые",
+"A picker in several runs: keep them apart, numbered (to compare them)": "Пикер в нескольких запусках: оставить раздельно, с номерами (для сравнения)",
+"A picker in several runs: join them as one picker (runs covering different days)": "Пикер в нескольких запусках: соединить в один пикер (запуски за разные дни)",
+"Joining cuts every part to the highest of their thresholds, so all days are alike; a day covered by two runs is taken from the run listed first.": "Соединение обрезает все части по наибольшему из их порогов, чтобы все дни были одинаковыми; день, покрытый двумя запусками, берётся из запуска, указанного первым."
 },
 "patterns": [
 [
@@ -522,6 +527,10 @@
 [
 "(\\d+)  Location",
 "{0}  Локализация"
+],
+[
+"Show: (.+)",
+"Показать: {0}"
 ]
 ]
 }

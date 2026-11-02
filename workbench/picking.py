@@ -797,6 +797,47 @@ def load_result(project, settings):
     return {"picks": allp, "rates": rows, "master": str(master), "tag": settings.tag}
 
 
+def picker_key(name):
+    """One key for the same picker under different spellings (VolPick_EQTransformer, VolPick-EQT)."""
+    import re
+    return re.sub(r"[^a-z0-9]", "", str(name).lower()).replace("eqtransformer", "eqt")
+
+
+def run_result(run_dir):
+    """Results of any run folder. A run picked here has its measured rates; for a run imported or combined, the
+    rates are estimated from the picks: every station-day with a pick from any picker of the run counts as a full
+    day of data, for the days on which each picker has picks."""
+    from pathlib import Path
+    run_dir = Path(run_dir)
+    master = run_dir / "all_picks.csv"
+    if not master.exists():
+        return None
+    allp = pd.read_csv(master, dtype={"station": str, "trace_id": str})
+    rates = run_dir / "rates_per_day.csv"
+    estimated = not (rates.exists() and rates.stat().st_size > 2)
+    if not estimated:
+        rows = pd.read_csv(rates).to_dict("records")
+        for r in rows:
+            if isinstance(r.get("picks_per_day"), float) and r["picks_per_day"] != r["picks_per_day"]:
+                r["picks_per_day"] = ""
+    else:
+        rows = []
+        if len(allp):
+            day = pd.to_datetime(allp["time_UTC"], utc=True, format="mixed").dt.strftime("%Y-%m-%d")
+            d = allp[["model", "station", "phase"]].assign(day=day.values)
+            present = d[["station", "day"]].drop_duplicates()
+            counts = d.groupby(["model", "station", "day", "phase"]).size().unstack(fill_value=0)
+            for m, days in d.groupby("model")["day"]:
+                sd = present[present["day"].isin(set(days))]
+                for st, dy in sd.itertuples(index=False):
+                    c = counts.loc[(m, st, dy)] if (m, st, dy) in counts.index else None
+                    p = int(c.get("P", 0)) if c is not None else 0
+                    s = int(c.get("S", 0)) if c is not None else 0
+                    rows.append({"day": dy, "model": m, "station": st, "p_picks": p, "s_picks": s, "picks": p + s,
+                                 "hours_of_data": 24.0, "picks_per_day": float(p + s), "verdict": verdict(p + s)[0]})
+    return {"picks": allp, "rates": rows, "master": str(master), "tag": run_dir.name, "estimated_rates": estimated}
+
+
 def summarise_days(rows):
     """Across days: per model and station, the median picks per day."""
     if not rows:
@@ -829,10 +870,16 @@ __all__ = ["PickSettings", "PickRun", "measure_speed", "estimate_text", "device_
            "files_for", "read_window", "date", "timedelta"]
 
 
-def combine_runs(project, runs):
-    """One set of picks from several finished runs, so pickers picked at different times can be grouped, merged and
-    confirmed together; nothing is picked again and the runs are not changed. A picker that appears in more than one
-    run keeps its name in the first and gets a number in the others (PhaseNet_2). Returns the combined pick file."""
+def combine_runs(project, runs, join=False):
+    """One set of picks from several finished runs; nothing is picked again and the runs are not changed.
+
+    join False: a picker in more than one run keeps its name in the first and gets a number in the others
+    (PhaseNet_2), so the runs can be compared. join True: the same picker in several runs (spellings such as
+    VolPick_EQTransformer and VolPick-EQT count as the same) becomes one picker, for runs that cover different days:
+    every part is cut to the highest of the parts' thresholds, so all days are alike, and a day already covered by
+    an earlier run in the list is taken from that run only. Returns the combined pick file."""
+    if join:
+        return _join_runs(project, runs)
     import json
     d = project.dir / "02_picks"
     out = d / ("Combined_" + "_and_".join(runs))
@@ -868,6 +915,56 @@ def combine_runs(project, runs):
     return out / "all_picks.csv"
 
 
+def _join_runs(project, runs):
+    import json
+    d = project.dir / "02_picks"
+    out = d / ("Joined_" + "_and_".join(runs))
+    parts = []
+    for r in runs:
+        p = pd.read_csv(d / r / "all_picks.csv", dtype={"station": str, "trace_id": str})
+        p["day"] = pd.to_datetime(p["time_UTC"], utc=True, format="mixed").dt.strftime("%Y-%m-%d")
+        p["key"] = p["model"].map(picker_key)
+        picked_here = (d / r / "rates_per_day.csv").exists()
+        parts.append((r, p, picked_here))
+    names = {}
+    for r, p, here in sorted(parts, key=lambda x: not x[2]):     # a name the program uses wins
+        for m in p["model"].unique():
+            names.setdefault(picker_key(m), m)
+    frames, joined = [], {}
+    for key, name in names.items():
+        pieces = [(r, p[p["key"] == key]) for r, p, _ in parts if (p["key"] == key).any()]
+        thr = max(float(x["confidence"].min()) for _, x in pieces)
+        taken, info = set(), []
+        for r, x in pieces:
+            own = sorted(set(x["day"]))
+            overlap = [dy for dy in own if dy in taken]
+            keep = x[(~x["day"].isin(taken)) & (x["confidence"] >= thr)].copy()
+            keep["model"] = name
+            frames.append(keep)
+            info.append({"run": r, "name_there": str(x["model"].iloc[0]), "threshold_there": round(float(x["confidence"].min()), 4),
+                         "days": len(own), "first_day": own[0], "last_day": own[-1], "days_left_to_an_earlier_run": overlap,
+                         "picks_kept": int(len(keep))})
+            taken.update(own)
+        joined[name] = {"threshold": round(thr, 4), "days": len(taken), "parts": info}
+    out.mkdir(parents=True, exist_ok=True)
+    allp = pd.concat(frames, ignore_index=True).drop(columns=["day", "key"]).sort_values("time_UTC")
+    allp.to_csv(out / "all_picks.csv", index=False)
+    (out / "combined.json").write_text(json.dumps({"runs": list(runs), "join": True, "joined": joined}, indent=1),
+                                      encoding="utf-8")
+    lines = [f"# {out.name}", "", "The same pickers from several runs joined into one, for runs covering different "
+             "days; nothing was picked again and the runs are not changed. Built again by itself whenever one of the "
+             "runs changes.", ""]
+    for name, j in joined.items():
+        lines.append(f"- {name}: threshold {j['threshold']:g} for every day (the highest of its parts), {j['days']} days")
+        for q in j["parts"]:
+            extra = (f"; {len(q['days_left_to_an_earlier_run'])} day(s) already covered by an earlier run were taken "
+                     f"from that run") if q["days_left_to_an_earlier_run"] else ""
+            lines.append(f"  - from {q['run']} (as {q['name_there']}, threshold {q['threshold_there']:g}): "
+                         f"{q['first_day']} to {q['last_day']}, {q['days']} days, {q['picks_kept']:,} picks kept{extra}")
+    (out / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out / "all_picks.csv"
+
+
 def refresh_combined(project):
     """Build a combined run again when one of its runs has changed (for example a run that picked more hours)."""
     import json
@@ -878,6 +975,6 @@ def refresh_combined(project):
             srcs = [project.dir / "02_picks" / r / "all_picks.csv" for r in runs]
             if all(p.exists() for p in srcs) and (not mine.exists() or
                                                    max(p.stat().st_mtime for p in srcs) > mine.stat().st_mtime):
-                combine_runs(project, runs)
+                combine_runs(project, runs, join=bool(json.loads(f.read_text(encoding="utf-8")).get("join")))
         except (OSError, ValueError, KeyError):
             continue

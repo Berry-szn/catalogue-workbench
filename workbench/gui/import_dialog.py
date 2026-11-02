@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 from ..importer import FIELDS, REQUIRED
 from .common import hint
 
+SUGGEST = {"EQTransformer": "EQT", "VolPick_PhaseNet": "VolPick-PhaseNet", "VolPick_EQTransformer": "VolPick-EQT",
+           "VolPick_EQT": "VolPick-EQT", "VolPickPhaseNet": "VolPick-PhaseNet"}     # the names this program uses
 FIELD_LABELS = {"station": "Station", "phase": "Phase (P or S)", "time": "Pick time (UTC)", "prob": "Probability",
                 "picker": "Picker name", "network": "Network"}
 
@@ -73,7 +75,7 @@ class ImportDialog(QDialog):
         for i, (name, s) in enumerate(sorted(stats.items())):
             tick = QCheckBox()
             tick.setChecked(True)
-            new = QLineEdit(str(name))
+            new = QLineEdit(SUGGEST.get(str(name), str(name)))
             thr = QDoubleSpinBox()
             thr.setDecimals(2)
             thr.setRange(0.0, 1.0)

@@ -136,6 +136,11 @@ class PickPage(QWidget):
         self.headline.setWordWrap(True)
         head = QHBoxLayout()
         head.addWidget(self.headline, 1)
+        self.show_run = QComboBox()
+        self.show_run.addItem("Show: the run for these settings", "")
+        self.show_run.setToolTip("Any run in this project, including imported and combined ones")
+        self.show_run.currentIndexChanged.connect(lambda _=None: self.show_results())
+        head.addWidget(self.show_run)
         head.addWidget(self.refresh_btn)
         rl.addLayout(head)
         self.verdicts = QLabel("")
@@ -228,6 +233,7 @@ class PickPage(QWidget):
         self._filling = False
         self.apply_features()
         self._update_estimate()
+        self._fill_show_runs()
         self.show_results()
         self._buttons()
 
@@ -538,10 +544,34 @@ class PickPage(QWidget):
         self.main.picks_changed()
         return dest
 
+    def _fill_show_runs(self):
+        from .events_page import pick_runs
+        keep = self.show_run.currentData()
+        self.show_run.blockSignals(True)
+        self.show_run.clear()
+        self.show_run.addItem("Show: the run for these settings", "")
+        for lab, path in (pick_runs(self.project) if self.project else []):
+            if lab != self.settings.tag:
+                self.show_run.addItem("Show: " + lab, str(path))
+        i = self.show_run.findData(keep)
+        self.show_run.setCurrentIndex(max(i, 0))
+        self.show_run.blockSignals(False)
+
     def show_results(self):
-        r = load_result(self.project, self.settings) if self.project else None
         if getattr(self, "_running", False):
             return                                     # never show an old run's state while this one is going
+        other = self.show_run.currentData() if hasattr(self, "show_run") else ""
+        if other and self.project is not None:
+            from pathlib import Path as _Path
+            from ..picking import run_result
+            r = run_result(_Path(other).parent)
+            if r and len(r["picks"]):
+                self._draw(r)
+                if r.get("estimated_rates"):
+                    self.where.setText(self.where.text() + ". This run was imported or combined, so its rates are "
+                                       "estimated: each station-day with picks counts as a full day of data.")
+                return
+        r = load_result(self.project, self.settings) if self.project else None
         if not r or not len(r["picks"]):
             part = self._partial()
             self.headline.setText(part or "No run yet for these settings.")
@@ -585,7 +615,10 @@ class PickPage(QWidget):
         self._draw_daily(r["picks"])
 
     def _draw_sweep(self, picks):
-        sw = threshold_sweep(picks, start=self.settings.lowest_threshold)
+        start = self.settings.lowest_threshold
+        if self.show_run.currentData() and len(picks) and "confidence" in picks:
+            start = max(0.05, round(float(picks["confidence"].min()) - 0.0049, 2))
+        sw = threshold_sweep(picks, start=start)
         fig = self.sweep.figure
         fig.clear()
         axes = fig.subplots(1, 2, sharey=True)
