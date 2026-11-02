@@ -60,7 +60,14 @@ cut and resampling in memory.</p>""" + _rows([
     ("pick", "Page 3, Pick", """
 <p><b>Needs:</b> a plan or prepared files. <b>Gives:</b> picks per hour, the pick rate per station per day with a
 verdict, a threshold sweep and picks per day. Press <b>Measure speed</b> first: it times the chosen pickers on your
-data and estimates the run.</p>""" + _rows([
+data and estimates the run.</p>
+<p><b>Import picks</b> (also in the Project menu) uses picks made elsewhere, for example in a notebook, as a pick
+run. Columns are recognised by name (station or sta, phase, time or time_UTC, prob or confidence, picker or model);
+otherwise you match them by hand. Choose which pickers to import, each one's threshold and its name here, then the
+picks are written to a new run under 02_picks. Its README and import.json record the source files, the thresholds and
+the days each picker has picks on; days without picks cannot be told apart from days not picked. Stop on this page
+stops an import, and nothing is kept.</p>
+""" + _rows([
         ("Pickers", "PhaseNet, EQTransformer", "Each extra picker adds time. Per station-hour on one core: PhaseNet "
                                                 "about 1 s, EQTransformer 2 s, VolPick EQTransformer 8 s, EdgePhase "
                                                 "3 s, PhaseNO 24 s."),

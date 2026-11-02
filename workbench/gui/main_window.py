@@ -106,6 +106,7 @@ class MainWindow(QMainWindow):
         self.act_columns = QAction("Station file columns...", self, triggered=self.edit_columns)
         self.act_elev = QAction("Station elevation unit...", self, triggered=self.edit_elevation_unit)
         self.act_manual = QAction("Compare with manual picks...", self, triggered=self.open_benchmark)
+        self.act_import = QAction("Import picks...", self, triggered=lambda: self.import_picks())
         self.act_calib = QAction("Station terms and velocity model...", self, triggered=self.open_calibration)
         self.act_folders = QAction("Folders to read...", self, triggered=self.edit_folders)
         self.act_rebuild = QAction("Rebuild inventory", self, triggered=lambda: self.start_scan(True))
@@ -113,7 +114,8 @@ class MainWindow(QMainWindow):
         for a in (self.act_new, self.act_open, self.act_close, self.act_clear):
             m.addAction(a)
         m.addSeparator()
-        for a in (self.act_stations, self.act_columns, self.act_elev, self.act_folders, self.act_rebuild, self.act_manual,
+        for a in (self.act_stations, self.act_columns, self.act_elev, self.act_folders, self.act_rebuild, self.act_import,
+                  self.act_manual,
                   self.act_calib, self.act_reveal):
             m.addAction(a)
         self.act_bench = QAction("Check the fast reader on this folder...", self,
@@ -366,6 +368,85 @@ class MainWindow(QMainWindow):
         if getattr(self, "_language_pending", False) and not self.busy():
             from PySide6.QtCore import QTimer
             QTimer.singleShot(0, self.restart)
+
+    # -------------------------------------------------------------- importing picks made elsewhere
+
+    def import_picks(self, files=None):
+        """Choose pick files, scan them, choose pickers and thresholds, then import them as a run (all in the
+        background; the Pick page's Stop stops it)."""
+        from PySide6.QtWidgets import QDialog, QFileDialog
+        from .. import importer as I
+        from .import_dialog import ColumnDialog
+        if self.project is None:
+            self.statusBar().showMessage("Open a project first.", 10000)
+            return None
+        if self.busy():
+            self.statusBar().showMessage("Another job is running; import when it has finished.", 10000)
+            return None
+        if files is None:
+            files, _ = QFileDialog.getOpenFileNames(self, "Pick files to import", str(self.project.dir),
+                                                    "Pick files (*.csv *.txt);;All files (*)")
+        if not files:
+            return None
+        header = I.read_header(files[0])
+        mapping = I.detect_columns(header)
+        if any(f not in mapping for f in I.REQUIRED):
+            dlg = ColumnDialog(self, header, mapping)
+            self._column_dialog = dlg
+            if dlg.exec() != QDialog.Accepted:
+                return None
+            mapping = dlg.mapping()
+        self._import = {"files": list(files), "mapping": mapping}
+        worker = workers.TaskWorker(I.scan, paths=list(files), mapping=mapping)
+        worker.progress.connect(workers.on_main(self._import_progress, self))
+        self.pick_page.stop_btn.setEnabled(True)
+        self.statusBar().showMessage("Reading the pick files...", 0)
+        self.run_worker(worker, self._import_scanned, self._import_failed)
+        return mapping
+
+    def _import_progress(self, info):
+        self.statusBar().showMessage(str((info or {}).get("text", "")), 0)
+
+    def _import_failed(self, msg):
+        self.pick_page.stop_btn.setEnabled(False)
+        QMessageBox.warning(self, "Import picks", f"The picks could not be imported:\n{msg}")
+
+    def _import_scanned(self, stats):
+        from PySide6.QtCore import QTimer
+        self.pick_page.stop_btn.setEnabled(False)
+        if not stats:
+            self.statusBar().showMessage("No P or S picks were found in these files.", 15000)
+            return
+        QTimer.singleShot(150, lambda: self._import_choose(stats))
+
+    def _import_choose(self, stats):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QDialog
+        from pathlib import Path
+        from .. import importer as I
+        from .import_dialog import ImportDialog
+        if self.busy():                                  # the scan's thread is still closing
+            QTimer.singleShot(150, lambda: self._import_choose(stats))
+            return
+        files = self._import["files"]
+        dlg = ImportDialog(self, files, stats, "Imported " + Path(files[0]).stem)
+        self._import_dialog = dlg
+        if getattr(self, "_testing", False) or dlg.exec() == QDialog.Accepted:
+            worker = workers.TaskWorker(I.import_picks, project_dir=str(self.project.dir), paths=files,
+                                        mapping=self._import["mapping"], keep=dlg.choices(),
+                                        run_name=dlg.run_name.text().strip())
+            worker.progress.connect(workers.on_main(self._import_progress, self))
+            self.pick_page.stop_btn.setEnabled(True)
+            self.run_worker(worker, self._import_done, self._import_failed)
+
+    def _import_done(self, out):
+        self.pick_page.stop_btn.setEnabled(False)
+        if out is None:
+            self.statusBar().showMessage("Import stopped; nothing was kept.", 15000)
+            return
+        self.statusBar().showMessage(f"Imported into {out.parent.name}. It is listed under Picks on the Events "
+                                     f"page; its README gives each picker's days and thresholds.", 20000)
+        self.picks_changed()
 
     def stop_worker(self):
         if self.worker:

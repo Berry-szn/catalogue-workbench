@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.14
+
+- Import picks (Pick page and Project menu): picks made elsewhere, for example in a notebook, become a pick run.
+  Columns are recognised by name or matched by hand; each picker is imported at its own threshold and under a name
+  of your choice. Files are read in chunks (7 million picks scanned in under a minute). The run's README and
+  import.json record the source files, column mapping, thresholds and the days each picker has picks on. Stop
+  stops an import and nothing is kept.
+- Test: the built-in grouping gives exactly the 1.0.13 results (184 files under two configurations, identical on
+  Linux and Windows and across separate runs).
+
 ## 1.0.13
 
 - Fixed: the Agreement page could stop with "QLayout.removeWidget called with wrong argument types" when it was

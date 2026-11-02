@@ -169,6 +169,9 @@ class PickPage(QWidget):
         self.again_btn = QPushButton("Start again...")
         self.again_btn.setToolTip("Move this run's picks into _cleared and pick every hour again")
         self.again_btn.clicked.connect(self.start_again)
+        self.import_btn = QPushButton("Import picks...")
+        self.import_btn.setToolTip("Use picks made elsewhere, for example in a notebook, as a pick run")
+        self.import_btn.clicked.connect(lambda: self.main.import_picks())
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setFixedHeight(10)
@@ -176,7 +179,7 @@ class PickPage(QWidget):
         self.why = QLabel("")
         self.why.setWordWrap(True)
         self.why.setStyleSheet("color: #8A5A00;")
-        for w in (self.measure_btn, self.run_btn, self.stop_btn, self.again_btn, self.why):
+        for w in (self.measure_btn, self.run_btn, self.stop_btn, self.again_btn, self.import_btn, self.why):
             run.addWidget(w)
         run.addWidget(self.progress, 1)
         run.addWidget(self.progress_text, 2)
