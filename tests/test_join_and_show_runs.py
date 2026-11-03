@@ -61,24 +61,72 @@ def test_joining_makes_one_picker_at_one_threshold(tmp_path):
     assert len(j2) == n0 + 1 and set(j2["model"]) == {"VolPick-PhaseNet"}, "rebuilt, still joined"
 
 
-def test_the_pick_page_shows_any_run(tmp_path):
+def test_the_pick_page_shows_ticked_pickers_from_any_runs(tmp_path):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtCore import Qt
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     from workbench.gui.main_window import MainWindow
-    _run(tmp_path, "Notebook EdgePhase", "EdgePhase", ["2026-08-14", "2026-08-15"], 0.05)
+    _run(tmp_path, "PhaseNet0.3+EQT0.3", "PhaseNet", ["2026-08-14", "2026-08-15"], 0.3, rates=True)
+    _run(tmp_path, "Notebook EdgePhase", "EdgePhase", ["2026-08-14", "2026-08-15", "2026-08-16"], 0.05)
     win = MainWindow()
     pp = win.pick_page
     pp.project = win.project = SimpleNamespace(dir=tmp_path, settings={}, save=lambda: None)
     pp._fill_show_runs()
-    labels = [pp.show_run.itemText(i) for i in range(pp.show_run.count())]
-    assert "Show: Notebook EdgePhase" in labels
-    pp.show_run.setCurrentIndex(labels.index("Show: Notebook EdgePhase"))
-    assert "EdgePhase" in pp.headline.text() and "estimated" in pp.where.text()
+    items = {pp.show_list.item(i).text(): pp.show_list.item(i) for i in range(pp.show_list.count())}
+    assert set(items) == {"PhaseNet \u00b7 PhaseNet0.3+EQT0.3", "EdgePhase \u00b7 Notebook EdgePhase"}
+    for it in items.values():
+        it.setCheckState(Qt.Checked)                   # starts counting both runs in the background
+    t0 = time.time()
+    while (win.busy() or pp.table.rowCount() == 0 or getattr(pp, "_counting", False)) and time.time() - t0 < 30:
+        app.processEvents()
+        time.sleep(0.02)
+    models = {pp.table.item(r, 0).text() for r in range(pp.table.rowCount())}
+    assert models == {"PhaseNet", "EdgePhase"}, models
+    assert len(pp.sweep.figure.axes[0].get_lines()) == 2 and len(pp.daily.figure.axes[0].get_lines()) == 2
+    assert "estimated" in pp.where.text()
+    assert (tmp_path / "02_picks" / "Notebook EdgePhase" / "pick_summary.json").exists()
     pp.project = win.project = None
     win.close()
     app.processEvents()
 
+
+def test_the_summary_matches_the_picks_and_is_kept(tmp_path):
+    from workbench.picking import run_models, run_summary, summary_sweep, threshold_sweep, _summary_valid
+    d = _run(tmp_path, "Notebook VolPick", "VolPick_PhaseNet", ["2026-08-14", "2026-08-15"], 0.2)
+    s1 = run_summary(d)
+    picks = pd.read_csv(d / "all_picks.csv")
+    assert s1["picks"] == len(picks) and sum(r[4] for r in s1["counts"]) == len(picks)
+    a = summary_sweep(s1, start=0.2).sort_values(["model", "phase", "threshold"]).reset_index(drop=True)
+    b = threshold_sweep(picks, start=0.2).sort_values(["model", "phase", "threshold"]).reset_index(drop=True)
+    assert a[["threshold", "model", "phase", "picks"]].equals(b[["threshold", "model", "phase", "picks"]]), "same sweep"
+    assert _summary_valid(d) is not None and run_models(d) == ["VolPick_PhaseNet"]
+    time.sleep(1.1)
+    pd.concat([picks, picks.head(3)]).to_csv(d / "all_picks.csv", index=False)
+    assert _summary_valid(d) is None, "the picks changed, so the summary is counted again"
+    assert run_summary(d)["picks"] == len(picks) + 3
+
+
+def test_two_million_picks_are_counted_in_reasonable_time(tmp_path):
+    import numpy as np
+    from workbench.picking import run_summary
+    d = tmp_path / "02_picks" / "Big"
+    d.mkdir(parents=True)
+    n = 2_000_000
+    rng = np.random.default_rng(1)
+    days = pd.date_range("2026-08-14", periods=51).strftime("%Y-%m-%d").to_numpy()
+    df = pd.DataFrame({"model": "VolPick-EQT", "station": np.array([f"S{i:02d}" for i in range(30)])[rng.integers(0, 30, n)],
+                       "trace_id": "XX.S.", "phase": np.where(rng.random(n) < 0.5, "P", "S"),
+                       "time_UTC": np.char.add(days[rng.integers(0, 51, n)].astype(str), "T01:02:03.000000"),
+                       "confidence": np.round(rng.uniform(0.2, 1.0, n), 4)})
+    df.to_csv(d / "all_picks.csv", index=False)
+    t0 = time.time()
+    s = run_summary(d)
+    first = time.time() - t0
+    t0 = time.time()
+    run_summary(d)
+    again = time.time() - t0
+    assert s["picks"] == n and first < 60 and again < 2, (first, again)
 
 def test_the_import_window_suggests_this_programs_names():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

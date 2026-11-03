@@ -838,6 +838,135 @@ def run_result(run_dir):
     return {"picks": allp, "rates": rows, "master": str(master), "tag": run_dir.name, "estimated_rates": estimated}
 
 
+SUMMARY_VERSION = 1
+
+
+def _summary_valid(run_dir):
+    import json
+    from pathlib import Path
+    run_dir = Path(run_dir)
+    cache, master = run_dir / "pick_summary.json", run_dir / "all_picks.csv"
+    if not (cache.exists() and master.exists()):
+        return None
+    try:
+        d = json.loads(cache.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    st = master.stat()
+    ok = (d.get("version") == SUMMARY_VERSION and d.get("source_size") == st.st_size
+          and abs(d.get("source_mtime", 0) - st.st_mtime) < 1e-3)
+    return d if ok else None
+
+
+def run_summary(run_dir, progress=None, stop=None):
+    """Counts that describe a run without holding its picks, saved as pick_summary.json in the run folder and made
+    again when all_picks.csv changes: picks per picker, station, day and phase; a histogram of pick probability per
+    picker and phase in steps of 0.01 (for the threshold sweep); and the per-day rates (measured for a run picked
+    here, estimated for one imported or combined: every station-day with a pick of any picker counts as a full day,
+    on the days each picker has picks)."""
+    import json
+    from pathlib import Path
+    import numpy as np
+    run_dir = Path(run_dir)
+    have = _summary_valid(run_dir)
+    if have is not None:
+        return have
+    master = run_dir / "all_picks.csv"
+    st = master.stat()
+    parts, hist, total = [], {}, 0
+    for ch in pd.read_csv(master, usecols=["model", "station", "phase", "time_UTC", "confidence"],
+                          dtype={"model": str, "station": str, "phase": str, "time_UTC": str}, chunksize=1_000_000):
+        if stop is not None and stop.is_set():
+            return None
+        ch["day"] = ch["time_UTC"].str.slice(0, 10)
+        parts.append(ch.groupby(["model", "station", "day", "phase"]).size())
+        b = np.clip(np.floor(pd.to_numeric(ch["confidence"], errors="coerce").fillna(0).to_numpy() * 100), 0, 100).astype(int)
+        for (m, ph), idx in ch.groupby(["model", "phase"]).indices.items():
+            key = f"{m}|{ph}"
+            h = np.bincount(b[idx], minlength=101)
+            hist[key] = (np.asarray(hist[key]) + h).tolist() if key in hist else h.tolist()
+        total += len(ch)
+        if progress:
+            progress({"text": f"Counting {run_dir.name}: {total:,} picks"})
+    if parts:
+        c = pd.concat(parts).groupby(level=[0, 1, 2, 3]).sum().rename("n").reset_index()
+    else:
+        c = pd.DataFrame(columns=["model", "station", "day", "phase", "n"])
+    rates_f = run_dir / "rates_per_day.csv"
+    estimated = not (rates_f.exists() and rates_f.stat().st_size > 2)
+    if not estimated:
+        rates = pd.read_csv(rates_f).to_dict("records")
+        for r in rates:
+            if isinstance(r.get("picks_per_day"), float) and r["picks_per_day"] != r["picks_per_day"]:
+                r["picks_per_day"] = ""
+    else:
+        rates = []
+        if len(c):
+            wide = c.pivot_table(index=["model", "station", "day"], columns="phase", values="n", aggfunc="sum",
+                                 fill_value=0).reset_index()
+            for col in ("P", "S"):
+                if col not in wide:
+                    wide[col] = 0
+            present = c[["station", "day"]].drop_duplicates()
+            for m, days in c.groupby("model")["day"]:
+                sd = present[present["day"].isin(set(days))].assign(model=m)
+                sd = sd.merge(wide[wide["model"] == m], on=["model", "station", "day"], how="left").fillna({"P": 0, "S": 0})
+                for row in sd.itertuples(index=False):
+                    p_, s_ = int(row.P), int(row.S)
+                    rates.append({"day": row.day, "model": m, "station": row.station, "p_picks": p_, "s_picks": s_,
+                                  "picks": p_ + s_, "hours_of_data": 24.0, "picks_per_day": float(p_ + s_),
+                                  "verdict": verdict(p_ + s_)[0]})
+    out = {"version": SUMMARY_VERSION, "source_size": st.st_size, "source_mtime": st.st_mtime, "picks": total,
+           "estimated": estimated, "counts": c[["model", "station", "day", "phase", "n"]].astype(
+               {"n": int}).values.tolist(), "hist": hist, "rates": rates}
+    try:
+        (run_dir / "pick_summary.json").write_text(json.dumps(out), encoding="utf-8")
+    except OSError:
+        pass                                             # a read-only run folder: counted again next time
+    return out
+
+
+def run_models(run_dir):
+    """The pickers of a run, without reading all its picks when a record says which they are."""
+    import json
+    from pathlib import Path
+    run_dir = Path(run_dir)
+    d = _summary_valid(run_dir)
+    if d is not None:
+        return sorted({k.split("|")[0] for k in d["hist"]})
+    imp = run_dir / "import.json"
+    if imp.exists():
+        try:
+            return sorted(v["name"] for v in json.loads(imp.read_text(encoding="utf-8"))["pickers"].values())
+        except (OSError, ValueError, KeyError):
+            pass
+    rates = run_dir / "rates_per_day.csv"
+    if rates.exists() and rates.stat().st_size > 2:
+        try:
+            return sorted(pd.read_csv(rates, usecols=["model"])["model"].dropna().unique())
+        except (OSError, ValueError, KeyError):
+            pass
+    try:
+        return sorted(pd.read_csv(run_dir / "all_picks.csv", usecols=["model"], nrows=300_000)["model"].dropna().unique())
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def summary_sweep(summary, models=None, start=None, stop=0.95, step=0.05):
+    """The threshold sweep from a run summary: picks surviving each threshold, per picker and phase."""
+    rows = []
+    for key, h in summary["hist"].items():
+        m, ph = key.split("|")
+        if models is not None and m not in models:
+            continue
+        lo = start if start is not None else max(0.05, (next((i for i, v in enumerate(h) if v), 0) // 5) * 0.05)
+        t = lo
+        while t <= stop + 1e-9:
+            rows.append({"threshold": round(t, 2), "model": m, "phase": ph, "picks": int(sum(h[int(round(t * 100)):]))})
+            t += step
+    return pd.DataFrame(rows)
+
+
 def summarise_days(rows):
     """Across days: per model and station, the median picks per day."""
     if not rows:

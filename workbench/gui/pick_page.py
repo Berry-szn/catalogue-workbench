@@ -18,6 +18,17 @@ from .common import MUTED, VERDICT_COLOURS, FigurePane, dspin, fill_table, hint,
 
 
 
+
+def count_runs(runs, progress=None, stop=None):
+    """Count the picks of several runs (their summaries are kept in their folders)."""
+    from ..picking import run_summary
+    for r in runs:
+        if stop is not None and stop.is_set():
+            return None
+        run_summary(r, progress=progress, stop=stop)
+    return True
+
+
 class PickPage(QWidget):
     def __init__(self, window):
         super().__init__()
@@ -136,13 +147,19 @@ class PickPage(QWidget):
         self.headline.setWordWrap(True)
         head = QHBoxLayout()
         head.addWidget(self.headline, 1)
-        self.show_run = QComboBox()
-        self.show_run.addItem("Show: the run for these settings", "")
-        self.show_run.setToolTip("Any run in this project, including imported and combined ones")
-        self.show_run.currentIndexChanged.connect(lambda _=None: self.show_results())
-        head.addWidget(self.show_run)
         head.addWidget(self.refresh_btn)
         rl.addLayout(head)
+        self.show_list = QListWidget()
+        self.show_list.setFlow(QListWidget.LeftToRight)
+        self.show_list.setWrapping(True)
+        self.show_list.setMaximumHeight(64)
+        self.show_list.setToolTip("Tick pickers from any runs to show them together. With none ticked, the run for "
+                                  "these settings is shown.")
+        self.show_list.itemChanged.connect(lambda _=None: self.show_results())
+        srow = QHBoxLayout()
+        srow.addWidget(QLabel("Show pickers"))
+        srow.addWidget(self.show_list, 1)
+        rl.addLayout(srow)
         self.verdicts = QLabel("")
         self.verdicts.setWordWrap(True)
         rl.addWidget(self.verdicts)
@@ -545,32 +562,113 @@ class PickPage(QWidget):
         return dest
 
     def _fill_show_runs(self):
+        """One tick box per picker per run, from the runs' records (their picks are not read here)."""
+        from pathlib import Path as _Path
+        from PySide6.QtCore import Qt as _Qt
+        from PySide6.QtWidgets import QListWidgetItem
+        from ..picking import run_models
         from .events_page import pick_runs
-        keep = self.show_run.currentData()
-        self.show_run.blockSignals(True)
-        self.show_run.clear()
-        self.show_run.addItem("Show: the run for these settings", "")
+        ticked = set(self._chosen_pickers())
+        self.show_list.blockSignals(True)
+        self.show_list.clear()
         for lab, path in (pick_runs(self.project) if self.project else []):
-            if lab != self.settings.tag:
-                self.show_run.addItem("Show: " + lab, str(path))
-        i = self.show_run.findData(keep)
-        self.show_run.setCurrentIndex(max(i, 0))
-        self.show_run.blockSignals(False)
+            run = str(_Path(path).parent)
+            for m in run_models(run):
+                it = QListWidgetItem(f"{m} \u00b7 {lab}")
+                it.setData(_Qt.UserRole, [run, m])
+                it.setFlags(it.flags() | _Qt.ItemIsUserCheckable)
+                it.setCheckState(_Qt.Checked if (run, m) in ticked else _Qt.Unchecked)
+                self.show_list.addItem(it)
+        self.show_list.blockSignals(False)
+
+    def _chosen_pickers(self):
+        from PySide6.QtCore import Qt as _Qt
+        out = []
+        for i in range(self.show_list.count()):
+            it = self.show_list.item(i)
+            if it.checkState() == _Qt.Checked:
+                run, m = it.data(_Qt.UserRole)
+                out.append((run, m))
+        return out
+
+    def _show_chosen(self, chosen):
+        """The ticked pickers together, from each run's saved summary; a run not yet counted is counted in the
+        background first (once: the summary is kept in the run folder)."""
+        from ..picking import _summary_valid
+        sums = {r: _summary_valid(r) for r in sorted({r for r, _ in chosen})}
+        missing = [r for r, d in sums.items() if d is None]
+        if missing:
+            if getattr(self, "_counting", False):
+                return                                   # counted again when the running count finishes
+            if self.main.busy():
+                self.where.setText("The chosen pickers are counted when the current job has finished; press Refresh then.")
+                return
+            self._counting = True
+            worker = workers.TaskWorker(count_runs, runs=missing)
+            worker.progress.connect(workers.on_main(self._count_progress, self))
+            self.headline.setText("Counting the picks of the chosen runs...")
+            self.headline.setStyleSheet("")
+            self.where.setText("Each run is counted once; the counts are kept in its folder, so the next time is instant.")
+            self.main.run_worker(worker, lambda _res: self._after_count(), self._count_failed)
+            return
+        self._draw_chosen(chosen, sums)
+
+    def _after_count(self):
+        """After a count, once its job has closed: show the ticked pickers, counting any still missing."""
+        from PySide6.QtCore import QTimer
+        if self.main.busy():
+            QTimer.singleShot(120, self._after_count)
+            return
+        self._counting = False
+        self.main.statusBar().clearMessage()
+        self.show_results()
+
+    def _count_failed(self, msg):
+        self._counting = False
+        self.where.setText(f"The picks could not be counted: {msg}")
+
+    def _count_progress(self, info):
+        self.main.statusBar().showMessage(str((info or {}).get("text", "")), 0)
+
+    def _draw_chosen(self, chosen, sums):
+        from collections import Counter
+        from pathlib import Path as _Path
+        from ..picking import summary_sweep
+        names = Counter(m for _, m in chosen)
+        label = {(r, m): (m if names[m] == 1 else f"{m} ({_Path(r).name})") for r, m in chosen}
+        rates, sweeps, daily, n, estimated = [], [], {}, 0, False
+        for r, m in chosen:
+            d, lab = sums[r], label[(r, m)]
+            estimated = estimated or d.get("estimated", False)
+            rates += [{**row, "model": lab} for row in d["rates"] if row.get("model") == m]
+            sw = summary_sweep(d, models={m})
+            if len(sw):
+                sweeps.append(sw.assign(model=lab))
+            for mm, _st, day, _ph, k in d["counts"]:
+                if mm == m:
+                    daily[(day, lab)] = daily.get((day, lab), 0) + int(k)
+                    n += int(k)
+        sw = pd.concat(sweeps, ignore_index=True) if sweeps else pd.DataFrame(columns=["threshold", "model", "phase", "picks"])
+        if daily:
+            dd = pd.Series(daily)
+            dd.index = pd.MultiIndex.from_tuples(dd.index, names=["day", "model"])
+            daily_df = dd.unstack(fill_value=0)
+            daily_df.index = pd.to_datetime(daily_df.index)
+        else:
+            daily_df = pd.DataFrame()
+        note = (f"{n:,} picks from {len(chosen)} picker(s) in {len({r for r, _ in chosen})} run(s).")
+        if estimated:
+            note += (" Rates of imported or combined runs are estimated: each station-day with picks counts as a full "
+                     "day of data.")
+        self._draw_parts(rates, sw, daily_df, note)
 
     def show_results(self):
         if getattr(self, "_running", False):
             return                                     # never show an old run's state while this one is going
-        other = self.show_run.currentData() if hasattr(self, "show_run") else ""
-        if other and self.project is not None:
-            from pathlib import Path as _Path
-            from ..picking import run_result
-            r = run_result(_Path(other).parent)
-            if r and len(r["picks"]):
-                self._draw(r)
-                if r.get("estimated_rates"):
-                    self.where.setText(self.where.text() + ". This run was imported or combined, so its rates are "
-                                       "estimated: each station-day with picks counts as a full day of data.")
-                return
+        chosen = self._chosen_pickers() if hasattr(self, "show_list") else []
+        if chosen and self.project is not None:
+            self._show_chosen(chosen)
+            return
         r = load_result(self.project, self.settings) if self.project else None
         if not r or not len(r["picks"]):
             part = self._partial()
@@ -585,7 +683,15 @@ class PickPage(QWidget):
         self._draw(r)
 
     def _draw(self, r, partial=False):
-        rows, heads = summarise_days(r["rates"])
+        picks = r["picks"]
+        sw = threshold_sweep(picks, start=self.settings.lowest_threshold)
+        d = picks.assign(day=pd.to_datetime(picks["time_UTC"].str[:10]))
+        daily = d.groupby(["day", "model"]).size().unstack(fill_value=0)
+        self._draw_parts(r["rates"], sw, daily, f"{len(picks):,} picks in {r['master']}", partial)
+
+    def _draw_parts(self, rates, sw, daily, where, partial=False):
+        """Pick rate, threshold sweep and picks per day, from rates, a sweep table and daily counts per picker."""
+        rows, heads = summarise_days(rates)
         lines = []
         first = None
         for m, h in heads.items():
@@ -610,15 +716,11 @@ class PickPage(QWidget):
                                       ("days", "Days", "{:.0f}"), ("picks", "Picks", "{:,.0f}"),
                                       ("picks_per_day", "Picks per day", "{:,.0f}"),
                                       ("verdict", "Verdict", None)], "verdict", VERDICT_COLOURS)
-        self.where.setText(f"{len(r['picks']):,} picks in {r['master']}")
-        self._draw_sweep(r["picks"])
-        self._draw_daily(r["picks"])
+        self.where.setText(where)
+        self._plot_sweep(sw)
+        self._plot_daily(daily)
 
-    def _draw_sweep(self, picks):
-        start = self.settings.lowest_threshold
-        if self.show_run.currentData() and len(picks) and "confidence" in picks:
-            start = max(0.05, round(float(picks["confidence"].min()) - 0.0049, 2))
-        sw = threshold_sweep(picks, start=start)
+    def _plot_sweep(self, sw):
         fig = self.sweep.figure
         fig.clear()
         axes = fig.subplots(1, 2, sharey=True)
@@ -640,12 +742,10 @@ class PickPage(QWidget):
         self.sweep.note.setText("How many picks survive a higher threshold, so the choice can be defended. "
                                 "It starts at the threshold used for picking.")
 
-    def _draw_daily(self, picks):
+    def _plot_daily(self, daily):
         fig = self.daily.figure
         fig.clear()
         ax = fig.add_subplot(111)
-        d = picks.assign(day=pd.to_datetime(picks["time_UTC"].str[:10]))
-        daily = d.groupby(["day", "model"]).size().unstack(fill_value=0)
         if len(daily):                                     # every calendar day: a day with no picks is a gap
             daily = daily.reindex(pd.date_range(daily.index.min(), daily.index.max(), freq="D"))
         for m in daily.columns:

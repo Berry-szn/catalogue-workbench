@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.16
+
+- Pick page, Show pickers: a tick list of every picker of every run. Ticked pickers, from any runs (for example
+  PhaseNet from one run and EdgePhase from another), are shown together in the pick rate, threshold sweep and picks
+  per day. With none ticked, the run for the current settings is shown, as before.
+- No more freezing on large runs: each run is counted once in the background (2 million picks in well under a minute)
+  and the counts are kept in its folder as pick_summary.json, made again when its picks change; the tabs are drawn
+  from these counts instead of from every pick. Ticking a second run while the first is being counted counts it next.
+
 ## 1.0.15
 
 - Pick page, Show: every run in the project, including imported and combined runs, with its pick rate, threshold

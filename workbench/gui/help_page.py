@@ -61,9 +61,12 @@ cut and resampling in memory.</p>""" + _rows([
 <p><b>Needs:</b> a plan or prepared files. <b>Gives:</b> picks per hour, the pick rate per station per day with a
 verdict, a threshold sweep and picks per day. Press <b>Measure speed</b> first: it times the chosen pickers on your
 data and estimates the run.</p>
-<p><b>Show</b>, above the results, lists every run in the project, including imported and combined ones, with its
-pick rate, threshold sweep and picks per day. A run picked here has measured rates; for an imported or combined run
-the rates are estimated, each station-day with picks counting as a full day of data.</p>
+<p><b>Show pickers</b>, above the results, lists every picker of every run in the project, including imported and
+combined runs. Tick any of them, from any runs, to see them together in the pick rate, threshold sweep and picks per
+day; with none ticked, the run for the current settings is shown. Each run is counted once in the background and the
+counts are kept in its folder (pick_summary.json), so showing it again is instant. A run picked here has measured
+rates; for an imported or combined run the rates are estimated, each station-day with picks counting as a full day of
+data.</p>
 <p><b>Import picks</b> (also in the Project menu) uses picks made elsewhere, for example in a notebook, as a pick
 run. Columns are recognised by name (station or sta, phase, time or time_UTC, prob or confidence, picker or model);
 otherwise you match them by hand. Choose which pickers to import, each one's threshold and its name here, then the
