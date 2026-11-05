@@ -107,6 +107,7 @@ class MainWindow(QMainWindow):
         self.act_elev = QAction("Station elevation unit...", self, triggered=self.edit_elevation_unit)
         self.act_manual = QAction("Compare with manual picks...", self, triggered=self.open_benchmark)
         self.act_import = QAction("Import picks...", self, triggered=lambda: self.import_picks())
+        self.act_runs = QAction("Runs...", self, triggered=lambda: self.open_runs())
         self.act_calib = QAction("Station terms and velocity model...", self, triggered=self.open_calibration)
         self.act_folders = QAction("Folders to read...", self, triggered=self.edit_folders)
         self.act_rebuild = QAction("Rebuild inventory", self, triggered=lambda: self.start_scan(True))
@@ -114,7 +115,7 @@ class MainWindow(QMainWindow):
         for a in (self.act_new, self.act_open, self.act_close, self.act_clear):
             m.addAction(a)
         m.addSeparator()
-        for a in (self.act_stations, self.act_columns, self.act_elev, self.act_folders, self.act_rebuild, self.act_import,
+        for a in (self.act_stations, self.act_columns, self.act_elev, self.act_folders, self.act_rebuild, self.act_runs, self.act_import,
                   self.act_manual,
                   self.act_calib, self.act_reveal):
             m.addAction(a)
@@ -368,6 +369,18 @@ class MainWindow(QMainWindow):
         if getattr(self, "_language_pending", False) and not self.busy():
             from PySide6.QtCore import QTimer
             QTimer.singleShot(0, self.restart)
+
+    def open_runs(self):
+        """The Runs window: every pick run, with import, combine, raise threshold, rename and remove."""
+        from .runs_dialog import RunsDialog
+        if self.project is None:
+            self.statusBar().showMessage("Open a project first.", 10000)
+            return None
+        dlg = RunsDialog(self)
+        self._runs_dialog = dlg
+        if not getattr(self, "_testing", False):
+            dlg.exec()
+        return dlg
 
     # -------------------------------------------------------------- importing picks made elsewhere
 

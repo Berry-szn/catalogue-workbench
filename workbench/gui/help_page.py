@@ -67,6 +67,11 @@ day; with none ticked, the run for the current settings is shown. Each run is co
 counts are kept in its folder (pick_summary.json), so showing it again is instant. A run picked here has measured
 rates; for an imported or combined run the rates are estimated, each station-day with picks counting as a full day of
 data.</p>
+<p><b>Runs...</b> lists every pick run with how it was made, its pickers and their lowest probability, days, picks
+and size, and holds everything done to runs: <b>Import</b>, <b>Combine</b>, <b>Raise threshold</b> (a new run with
+only the picks at or above the new thresholds; a run picked here keeps its measured rates), <b>Rename</b> (the name
+shown; the folder keeps its name, so nothing built from it breaks) and <b>Remove</b> (to the Recycle Bin, with a
+warning when another run or the current catalogue was made from it).</p>
 <p><b>Import picks</b> (also in the Project menu) uses picks made elsewhere, for example in a notebook, as a pick
 run. Columns are recognised by name (station or sta, phase, time or time_UTC, prob or confidence, picker or model);
 otherwise you match them by hand. Choose which pickers to import, each one's threshold and its name here, then the
@@ -126,9 +131,10 @@ model.</p>""" + _rows([
         ("Hypocentre check", "flag", "Remove drops events no single source fits, and misfitting picks; Off does "
                                      "not run it, and each event then says so."),
     ]) + """
-<p>When combining runs, a picker found in several runs can be kept apart (numbered, to compare the runs) or
-<b>joined</b> into one picker, for runs covering different days, such as days picked here added to days picked in a
-notebook. Joining cuts every part to the highest of their thresholds, so all days are alike, and a day covered by two
+<p>When combining runs, the window shows <b>what will happen</b> to each picker before you press OK, and the combined
+run gets the name you give it. A picker found in several runs on different days is <b>joined</b> into one picker, for
+example days picked here added to days picked in a notebook; on the same days it is kept apart (numbered, to compare
+the runs). Each decision can be changed. Joining cuts every part to the highest of their thresholds, so all days are alike, and a day covered by two
 runs is taken from the run listed first.</p>
 <p><b>Combine runs</b> (section 1) uses pickers from several finished runs together, for example a picker added
 later, without picking again; the combined run appears in Picks on every page and is built again by itself when one

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.17
+
+- Runs (Pick page and Project menu): every pick run in one table, with how it was made, its pickers and their lowest
+  probability, days, picks and size; Import, Combine, Raise threshold, Rename and Remove in one place.
+- Raise threshold makes a new run with only the picks at or above new thresholds, without picking again; a run
+  picked here keeps measured rates (its hours of data are carried over).
+- Rename changes the name shown everywhere; the folder keeps its name, so picking, resuming and anything built from
+  the run keep working. Remove moves a run to the Recycle Bin (or to _cleared where there is none), warning first when
+  another run or the current catalogue was made from it, and refusing while the run is being picked.
+- Combine asks for a name and shows what will happen to each picker before OK: one run only, copied; several runs on
+  different days, joined into one picker; several runs on the same days, kept apart. Each decision can be changed,
+  and the run is built again with the same decisions when one of its runs changes.
+
 ## 1.0.16
 
 - Pick page, Show pickers: a tick list of every picker of every run. Ticked pickers, from any runs (for example

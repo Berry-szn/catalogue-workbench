@@ -1094,6 +1094,144 @@ def _join_runs(project, runs):
     return out / "all_picks.csv"
 
 
+def run_days(run_dir):
+    """{picker: set of days with picks} from the run's records, reading its picks only when there is no record."""
+    import json
+    from pathlib import Path
+    run_dir = Path(run_dir)
+    d = _summary_valid(run_dir)
+    out = {}
+    if d is not None:
+        for m, _st, day, _ph, _n in d["counts"]:
+            out.setdefault(m, set()).add(day)
+        return out
+    rates = run_dir / "rates_per_day.csv"
+    if rates.exists() and rates.stat().st_size > 2:
+        r = pd.read_csv(rates, usecols=["model", "day"], dtype=str)
+        for m, g in r.groupby("model"):
+            out[m] = set(g["day"])
+        return out
+    imp = run_dir / "import.json"
+    if imp.exists():
+        try:
+            for v in json.loads(imp.read_text(encoding="utf-8"))["pickers"].values():
+                out[v["name"]] = set(v["covered_days"])
+            return out
+        except (OSError, ValueError, KeyError):
+            out = {}
+    for ch in pd.read_csv(run_dir / "all_picks.csv", usecols=["model", "time_UTC"], dtype=str, chunksize=1_000_000):
+        ch["day"] = ch["time_UTC"].str.slice(0, 10)
+        for m, g in ch.groupby("model"):
+            out.setdefault(m, set()).update(g["day"].unique())
+    return out
+
+
+def suggest_decisions(project, runs, days=None):
+    """For every picker in the chosen runs: copied (one run), joined (several runs, different days) or kept apart
+    (several runs, mostly the same days), with the reason in words. days: {run: run_days(run)} if already known."""
+    d = project.dir / "02_picks"
+    days = days or {r: run_days(d / r) for r in runs}
+    by_key = {}
+    for r in runs:
+        for m, ds in days[r].items():
+            by_key.setdefault(picker_key(m), []).append((r, m, ds))
+    out = {}
+    for key, parts in by_key.items():
+        here = [m for r, m, _ds in parts if (d / r / "rates_per_day.csv").exists()]
+        name = here[0] if here else parts[0][1]             # the spelling this program uses, as combining does
+        if len(parts) == 1:
+            out[key] = {"name": name, "decision": "single", "why": "one run only: copied as it is", "parts": parts}
+            continue
+        seen, overlap = set(), 0
+        for _r, _m, ds in parts:
+            overlap += len(ds & seen)
+            seen |= ds
+        small = min(len(ds) for _r, _m, ds in parts) or 1
+        if overlap <= 0.1 * small:
+            why = f"found in {len(parts)} runs on different days: joined into one picker, {len(seen)} days"
+            out[key] = {"name": name, "decision": "join", "why": why, "parts": parts}
+        else:
+            why = f"found in {len(parts)} runs on the same days ({overlap} shared): kept apart, to compare them"
+            out[key] = {"name": name, "decision": "apart", "why": why, "parts": parts}
+    return out
+
+
+def combine_named(project, runs, name, decisions=None, out_dir=None):
+    """Combine runs under a name of your choice, deciding for each picker found in several runs whether to join it
+    (runs covering different days: one picker, cut to the highest of the parts' thresholds, a day in two runs taken
+    from the run listed first) or keep it apart (numbered in the later runs: PhaseNet_2). decisions: {picker key:
+    "join" or "apart"}; missing keys follow suggest_decisions. Returns the combined pick file."""
+    import json
+    from pathlib import Path
+    d = project.dir / "02_picks"
+    clean = "".join("_" if c in '\\/:*?"<>|' else c for c in " ".join(str(name).split())).strip()
+    if not clean:
+        raise ValueError("Give the combined run a name.")
+    out = Path(out_dir) if out_dir else d / clean
+    if out_dir is None and out.exists():
+        raise FileExistsError(f"A run called {clean} already exists; choose another name.")
+    plan = {k: v["decision"] for k, v in suggest_decisions(project, runs).items()}
+    plan.update(decisions or {})
+    parts = []
+    for r in runs:
+        p = pd.read_csv(d / r / "all_picks.csv", dtype={"station": str, "trace_id": str})
+        p["day"] = p["time_UTC"].astype(str).str.slice(0, 10)
+        p["key"] = p["model"].map(picker_key)
+        parts.append((r, p, (d / r / "rates_per_day.csv").exists()))
+    names = {}
+    for r, p, here in sorted(parts, key=lambda x: not x[2]):
+        for m in p["model"].unique():
+            names.setdefault(picker_key(m), m)
+    frames, record = [], {}
+    for key, cname in names.items():
+        pieces = [(i, r, p[p["key"] == key]) for i, (r, p, _) in enumerate(parts, 1) if (p["key"] == key).any()]
+        if len(pieces) == 1 or plan.get(key) == "single":
+            i, r, x = pieces[0]
+            frames.append(x)
+            record[cname] = {"decision": "copied", "runs": [r]}
+        elif plan.get(key) == "join":
+            thr = max(float(x["confidence"].min()) for _, _, x in pieces)
+            taken, info = set(), []
+            for _i, r, x in pieces:
+                own = sorted(set(x["day"]))
+                keep = x[(~x["day"].isin(taken)) & (x["confidence"] >= thr)].copy()
+                keep["model"] = cname
+                frames.append(keep)
+                info.append({"run": r, "first_day": own[0], "last_day": own[-1], "days": len(own),
+                             "days_left_to_an_earlier_run": [dy for dy in own if dy in taken], "picks_kept": int(len(keep))})
+                taken.update(own)
+            record[cname] = {"decision": "joined", "threshold": round(thr, 4), "days": len(taken), "parts": info}
+        else:
+            names_out = []
+            for n, (i, r, x) in enumerate(pieces):
+                x = x.copy()
+                if n:
+                    x["model"] = x["model"] + f"_{i}"
+                frames.append(x)
+                names_out.append(f"{x['model'].iloc[0]} from {r}")
+            record[cname] = {"decision": "kept apart", "as": names_out}
+    out.mkdir(parents=True, exist_ok=True)
+    allp = pd.concat(frames, ignore_index=True).drop(columns=["day", "key"]).sort_values("time_UTC")
+    allp.to_csv(out / "all_picks.csv", index=False)
+    (out / "combined.json").write_text(json.dumps({"runs": list(runs), "label": " ".join(str(name).split()),
+                                                   "decisions": plan, "record": record}, indent=1), encoding="utf-8")
+    (out / "run_label.txt").write_text(" ".join(str(name).split()), encoding="utf-8")
+    lines = [f"# {' '.join(str(name).split())}", "", "Picks of these runs together; nothing was picked again and the "
+             "runs are not changed. Built again by itself whenever one of the runs changes.", "",
+             "Runs: " + ", ".join(runs), ""]
+    for m, rec in record.items():
+        if rec["decision"] == "joined":
+            lines.append(f"- {m}: joined, threshold {rec['threshold']:g} for every day, {rec['days']} days")
+            lines += [f"  - from {q['run']}: {q['first_day']} to {q['last_day']}, {q['days']} days, "
+                      f"{q['picks_kept']:,} picks kept" for q in rec["parts"]]
+        elif rec["decision"] == "kept apart":
+            lines.append(f"- {m}: kept apart, as " + "; ".join(rec["as"]))
+        else:
+            lines.append(f"- {m}: copied from {rec['runs'][0]}")
+    (out / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out / "all_picks.csv"
+
+
 def refresh_combined(project):
     """Build a combined run again when one of its runs has changed (for example a run that picked more hours)."""
     import json
@@ -1104,6 +1242,10 @@ def refresh_combined(project):
             srcs = [project.dir / "02_picks" / r / "all_picks.csv" for r in runs]
             if all(p.exists() for p in srcs) and (not mine.exists() or
                                                    max(p.stat().st_mtime for p in srcs) > mine.stat().st_mtime):
-                combine_runs(project, runs, join=bool(json.loads(f.read_text(encoding="utf-8")).get("join")))
+                meta = json.loads(f.read_text(encoding="utf-8"))
+                if "decisions" in meta:
+                    combine_named(project, runs, meta.get("label") or f.parent.name, meta["decisions"], out_dir=f.parent)
+                else:
+                    combine_runs(project, runs, join=bool(meta.get("join")))
         except (OSError, ValueError, KeyError):
             continue

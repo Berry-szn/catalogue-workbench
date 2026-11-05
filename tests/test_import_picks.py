@@ -91,7 +91,7 @@ def test_the_window_imports_and_the_events_page_lists_the_run(tmp_path):
     assert (run / "all_picks.csv").exists() and refreshed, "imported, and the pages told"
     from workbench.gui.events_page import pick_runs
     assert any(lab == run.name for lab, _ in pick_runs(win.project))
-    assert win.pick_page.import_btn.text() == "Import picks..."
+    assert win.pick_page.runs_btn.text() == "Runs..."
     win.project = None
     win.close()
     app.processEvents()

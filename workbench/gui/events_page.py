@@ -519,45 +519,16 @@ class EventsPage(QWidget):
     # -------------------------------------------------------------- combined pick runs
 
     def combine_runs(self):
-        """Choose finished runs to use together; the combined run then appears in Picks on every page."""
-        from PySide6.QtCore import Qt as _Qt
-        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QListWidget, QListWidgetItem, QVBoxLayout
-        from ..picking import combine_runs
+        """The Combine window: tick runs, name the result, see what happens to each picker."""
+        from PySide6.QtWidgets import QDialog
+        from .runs_dialog import CombineDialog
         if self.project is None:
             return None
-        runs = [lab for lab, _ in pick_runs(self.project) if not lab.startswith(("Combined_", "Joined_"))]
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Combine runs")
-        lay = QVBoxLayout(dlg)
-        lay.addWidget(hint("Tick two or more finished runs. Their pickers are used together, without picking again; "
-                           "the runs are not changed. A picker in more than one run is numbered in the later ones."))
-        lst = QListWidget()
-        for r in runs:
-            it = QListWidgetItem(r)
-            it.setFlags(it.flags() | _Qt.ItemIsUserCheckable)
-            it.setCheckState(_Qt.Unchecked)
-            lst.addItem(it)
-        lay.addWidget(lst)
-        from PySide6.QtWidgets import QComboBox as _QComboBox
-        mode = _QComboBox()
-        mode.addItem("A picker in several runs: keep them apart, numbered (to compare them)", False)
-        mode.addItem("A picker in several runs: join them as one picker (runs covering different days)", True)
-        lay.addWidget(mode)
-        lay.addWidget(hint("Joining cuts every part to the highest of their thresholds, so all days are alike; a day "
-                           "covered by two runs is taken from the run listed first."))
-        self._combine_mode = mode
-        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.accepted.connect(dlg.accept)
-        bb.rejected.connect(dlg.reject)
-        lay.addWidget(bb)
+        dlg = CombineDialog(self.main)
         self._combine_dialog = dlg
-        if dlg.exec() != QDialog.Accepted:
+        if dlg.exec() != QDialog.Accepted or not dlg.result_path:
             return None
-        chosen = [lst.item(i).text() for i in range(lst.count()) if lst.item(i).checkState() == _Qt.Checked]
-        if len(chosen) < 2:
-            self.main.statusBar().showMessage("Tick at least two runs to combine.", 10000)
-            return None
-        path = combine_runs(self.project, chosen, join=bool(mode.currentData()))
+        path = dlg.result_path
         self.refresh()
         i = self.source.findData(str(path))
         if i >= 0:
@@ -728,7 +699,8 @@ class EventsPage(QWidget):
         cur = self.source.currentData()
         self.source.clear()
         for label, path in pick_runs(self.project):
-            self.source.addItem(label, path)
+            from ..runs import label as _run_label
+            self.source.addItem(_run_label(os.path.dirname(path)), path)
         if cur:
             i = self.source.findData(cur)
             if i >= 0:
