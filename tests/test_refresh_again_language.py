@@ -88,7 +88,8 @@ def test_days_without_picks_are_gaps_and_stopping_is_shown(tmp_path):
     pp = win.pick_page
     picks = pd.DataFrame({"model": ["PhaseNet"] * 3, "time_UTC": ["2026-08-29T10:00:00", "2026-08-30T10:00:00",
                                                                   "2026-09-04T10:00:00"]})
-    pp._draw_daily(picks)
+    d = picks.assign(day=pd.to_datetime(picks["time_UTC"].str[:10]))
+    pp._plot_daily(d.groupby(["day", "model"]).size().unstack(fill_value=0))     # as the Pick page draws it (1.0.16)
     line = pp.daily.figure.axes[0].lines[0]
     y = list(line.get_ydata())
     assert len(y) == 7 and sum(v != v for v in y) == 4, "29 Aug to 4 Sep: the 4 days without picks are gaps"

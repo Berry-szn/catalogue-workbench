@@ -191,13 +191,27 @@ def test_no_copy_reads_exactly_what_prepare_would_write(tmp_path):
     assert len(cut) and min(tr.stats.starttime.timestamp for tr in cut) >= d0 + 3.5 * 3600 - 0.01, "pre-install cut"
 
 
+def _make_apart(root, days):
+    """make_synthetic.make in a process of its own, so the memory used to build days of data is freed before the test
+    goes on: on a small machine, building it after the other tests here ran out of memory."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    tools = Path(__file__).resolve().parents[1] / "tools"
+    code = (f"import sys, json; sys.path.insert(0, {str(tools)!r}); from make_synthetic import make; "
+            f"d, s = make({str(root)!r}, {days}); print(json.dumps([str(d), str(s)]))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    d, st = json.loads(out.stdout.strip().splitlines()[-1])
+    return Path(d), Path(st)
+
+
 def test_writing_in_30_minute_chunks_still_works(tmp_path):
     from workbench.prepare import PrepareRun, PrepareSettings, auto_mapping
     from workbench.project import Project
     from workbench.scan import build_inventory
     from workbench.checks import run_checks
-    from make_synthetic import make
-    data, station_file = make(tmp_path / "syn", days=5)
+    data, station_file = _make_apart(tmp_path / "syn", days=5)
     p = Project.open(data, tmp_path / "results")
     inv = build_inventory(data, p.dir)["inventory"]
     _, ctx = run_checks(inv, None, None)

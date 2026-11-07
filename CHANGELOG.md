@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.18
+
+- One rule for high quality. The results table's high-quality subset (the _HQ rows, and 03_events/*_HQ files) now
+  uses the same five settings as the HQ catalogue files in 05_catalogue: at least the set number of stations and
+  picks, of stations with both P and S, the mean P confidence, and the P and S limits. Before, the table checked
+  only stations and picks, so it listed more events than the HQ files held (for example 1,312 local events in the
+  table against 390 in the files). Both now come from one function, so they cannot differ again.
+- Two Russian translations of texts removed in 1.0.17 taken out.
+- Tests: the language test follows the Pick page drawing of 1.0.16; the 30-minute preparation test builds its data in
+  a process of its own, so it no longer runs out of memory on a small machine; a new test checks that the table's
+  and the files' high-quality events are the same.
+
 ## 1.0.17
 
 - Runs (Pick page and Project menu): every pick run in one table, with how it was made, its pickers and their lowest

@@ -650,9 +650,12 @@ def consensus_n(cats, n_min, match_s):
     return out, considered, len(out)
 
 
-def hq(events, s):
-    return [e for e in events if e["type"] in s.hq_types and e["n_stations"] >= s.hq_min_stations
-            and e["n_phases"] >= s.hq_min_phases]
+def hq(events, s, dist=None, g=None):
+    """The high-quality subset of the types ticked, by the same rule as the HQ catalogue files (1.0.18; before, this
+    table checked only stations and picks, so it listed more events than the HQ files held)."""
+    from . import catalogue_out as CO
+    h = CO.hq_rule(s)
+    return [e for e in events if e["type"] in s.hq_types and CO.hq_ok(e, dist, g or {}, h)]
 
 
 def _sp_distance(model, s):
@@ -783,8 +786,7 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
         if px:
             g.update({"model": vmodel or REFERENCE, "xy": local_xy(coords), "aperture": px["far"][2], "settings": s,
                       "near_km": px["far"][2] ** 2 / (8.0 * s.vp_rep * s.e_p)})
-    h = {"min_stations": s.hq_min_stations, "min_phases": s.hq_min_phases, "min_pairs": s.hq_min_pairs,
-         "min_p_conf": s.hq_min_p_conf, "geometric": s.hq_geometric}
+    h = CO.hq_rule(s)
     from . import hypocentre as _hypo
     hctx = _hypo.setup(coords, s, vmodel or _REF) if coords and getattr(s, "hypo_filter", "flag") != "off" else None
     per_picker = {}
@@ -827,7 +829,7 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
         raw[model] = ev
         tiers.append(write_tier(ev, f"{model}_RAW", out_dir, sp))
         if s.write_hq:
-            tiers.append(write_tier(hq(ev, sp), f"{model}_HQ", out_dir, sp))
+            tiers.append(write_tier(hq(ev, sp, dist, gp), f"{model}_HQ", out_dir, sp))
     eqt = next((m for m in raw if m.startswith("EQT")), None)
     pnt = next((m for m in raw if m.startswith("PhaseNet") and "-own-" not in m), None)
     cons_configs = ([("CONSENSUS", [m for m in (s.consensus_pickers or [eqt, pnt]) if m in raw], s.consensus_min,
@@ -841,7 +843,7 @@ def run_all(picks_path, out_dir, s, progress=None, stop=None, coords=None, catal
             cons_configs.append((lab, cn, int(cc.get("min", 2)), within))
     for cons_name, names, cons_min, cons_within in cons_configs:
         _consensus_tiers(cons_name, names, cons_min, cons_within, s, out_dir, tiers, say, stop, read_catalogue,
-                         events_from_catalogue, write_tier, hq)
+                         events_from_catalogue, write_tier, lambda evs, ss: hq(evs, ss, dist, g))
     import json as _json
     for merged_label, merge_rep, merge_src in merged_runs:
         for folder in [out_dir] + ([os.path.join(str(catalogue_dir), "catalogues", merged_label)] if catalogue_dir else []):

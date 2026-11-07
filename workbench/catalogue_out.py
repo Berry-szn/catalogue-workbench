@@ -84,23 +84,50 @@ def geometric(e, dist, g):
     return worst_p, worst_sp
 
 
-def event_row(e, picker, dist, g, km_per_s):
+def _r2(v):
+    return None if v is None else round(float(v), 2)
+
+
+def hq_fields(e, dist, g):
+    """The fields the high-quality rule reads (is_hq), worked out once, so the event tables, the HQ catalogue files
+    and the results table all judge an event the same way."""
     picks = e["_picks"]
     Pt = [t for _, ph, t, _ in picks if ph == "P"]
     Pc = [c for _, ph, _, c in picks if ph == "P"]
-    conf = [c for *_, c in picks]
     wp, wsp = geometric(e, dist, g) if dist else (None, None)
-    med = e.get("sp_median")
-    r2 = (lambda v: None if v is None else round(float(v), 2))
-    return {"event_id": e["event_id"], "origin_UTC": t2(e["origin"]), "n_stations": e["n_stations"],
-            "n_P": len(Pt), "n_S": len(picks) - len(Pt), "n_pairs": e.get("n_pairs", 0),
-            "P_spread_s": r2(max(Pt) - min(Pt)) if Pt else None, "SP_min_s": r2(e.get("sp_min")),
-            "SP_median_s": r2(med), "SP_max_s": r2(e.get("sp_max")),
-            "P_limit_excess_s": r2(wp), "SP_limit_excess_s": r2(wsp),
+    return {"n_stations": e["n_stations"], "n_P": len(Pt), "n_S": len(picks) - len(Pt), "n_pairs": e.get("n_pairs", 0),
+            "P_limit_excess_s": _r2(wp), "SP_limit_excess_s": _r2(wsp),
             "violates_P_limit": None if wp is None else bool(wp > 0),
             "violates_SP_limit": None if wsp is None else bool(wsp > 0),
+            "P_conf_mean": _r2(np.mean(Pc)) if Pc else None}
+
+
+def hq_rule(s):
+    """The five high-quality settings, as is_hq reads them."""
+    return {"min_stations": s.hq_min_stations, "min_phases": s.hq_min_phases, "min_pairs": s.hq_min_pairs,
+            "min_p_conf": s.hq_min_p_conf, "geometric": s.hq_geometric}
+
+
+def hq_ok(e, dist, g, h):
+    """Whether an event is high quality, by the one rule (is_hq)."""
+    return is_hq(hq_fields(e, dist, g), h)
+
+
+def event_row(e, picker, dist, g, km_per_s):
+    picks = e["_picks"]
+    Pt = [t for _, ph, t, _ in picks if ph == "P"]
+    conf = [c for *_, c in picks]
+    f = hq_fields(e, dist, g)
+    med = e.get("sp_median")
+    r2 = _r2
+    return {"event_id": e["event_id"], "origin_UTC": t2(e["origin"]), "n_stations": f["n_stations"],
+            "n_P": f["n_P"], "n_S": f["n_S"], "n_pairs": f["n_pairs"],
+            "P_spread_s": r2(max(Pt) - min(Pt)) if Pt else None, "SP_min_s": r2(e.get("sp_min")),
+            "SP_median_s": r2(med), "SP_max_s": r2(e.get("sp_max")),
+            "P_limit_excess_s": f["P_limit_excess_s"], "SP_limit_excess_s": f["SP_limit_excess_s"],
+            "violates_P_limit": f["violates_P_limit"], "violates_SP_limit": f["violates_SP_limit"],
             "type": e["type"], "distance_km": None if med is None else round(med * km_per_s, 1),
-            "conf_mean": r2(np.mean(conf)), "conf_max": r2(max(conf)), "P_conf_mean": r2(np.mean(Pc)) if Pc else None,
+            "conf_mean": r2(np.mean(conf)), "conf_max": r2(max(conf)), "P_conf_mean": f["P_conf_mean"],
             "picker": picker, **array_columns(e, g), **wadati_columns(e, g), **(e.get("_hypo") or {}),
             **distance_columns(e, g)}
 
