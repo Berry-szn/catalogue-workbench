@@ -15,9 +15,10 @@ class InventoryWorker(QObject):
     finished = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, data_dir, workbench_dir, skip, prefixed, rebuild):
+    def __init__(self, data_dir, workbench_dir, skip, prefixed, rebuild, saved_only=False):
         super().__init__()
         self.args = (data_dir, workbench_dir, skip, prefixed, rebuild)
+        self.saved_only = saved_only                 # results only: the inventory saved in the results folder
         self.stop_event = threading.Event()
         self._last = 0.0
 
@@ -33,6 +34,10 @@ class InventoryWorker(QObject):
     def run(self):
         data_dir, wb_dir, skip, prefixed, rebuild = self.args
         try:
+            if self.saved_only:
+                from ..scan import saved_inventory_result
+                self.finished.emit(saved_inventory_result(wb_dir))
+                return
             result = build_inventory(data_dir, wb_dir, skip, prefixed, rebuild=rebuild,
                                      progress=self._progress, stop=self.stop_event,
                                      status=self.status.emit)

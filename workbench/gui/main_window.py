@@ -321,11 +321,11 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"Catalogue Workbench {__version__}")
         self.show_start()
 
-    def open_folder(self, path, out=None, station_file=None):
+    def open_folder(self, path, out=None, station_file=None, results_only=False):
         if self.busy():
             return
         try:
-            self.project = Project.open(path, out)
+            self.project = Project.open(path, out, results_only=results_only)
         except Exception as exc:
             QMessageBox.warning(self, "Cannot open this project", str(exc))
             return
@@ -342,7 +342,34 @@ class MainWindow(QMainWindow):
         self.paths_line.setText(f"Data: {self.project.data_dir}        Results: {self.project.dir}")
         self.subline.setText("")
         self.load_station_file(ask=bool(station_file))
+        self._results_only_state()
         self.start_scan(False)
+
+    WAVEFORM_PAGES = ("prepare_page", "pick_page", "waveforms_page")
+
+    def _results_only_state(self):
+        """Results only: the pages that read the waveforms are off, with the reason; the rest work from the results
+        folder. Opening the project with its data folder turns them on again."""
+        off = bool(getattr(self.project, "results_only", False))
+        why = (f"Off: this page reads the waveforms, and the data folder {self.project.data_dir} is not here. "
+               "Open the project again with its data folder to use it.") if off else ""
+        from ..i18n import tr                     # tooltips are not translated on their own
+        for name in self.WAVEFORM_PAGES:
+            i = self.tabs.indexOf(getattr(self, name))
+            self.tabs.setTabEnabled(i, not off)
+            self.tabs.setTabToolTip(i, tr(why) if why else "")
+        for a in (self.act_rebuild, self.act_folders):
+            a.setEnabled(not off)
+        if off:
+            self.banner.setText(f"Results only: the data folder ({self.project.data_dir}) is not on this computer. "
+                                "Events, Agreement, Catalogue and Location work from the results folder; Prepare, Pick "
+                                "and Waveforms need the data folder.")
+            self.banner.setStyleSheet("background: #2B4C7E; color: white; padding: 8px 12px; font-weight: 600")
+            self.banner.show()
+        elif self.banner.text().startswith("Results only"):      # opened with the data again: the note goes
+            self.banner.setStyleSheet("background: #A61B1B; color: white; padding: 8px 12px; font-weight: 600")
+            self.banner.setText("")
+            self.banner.hide()
 
     # -------------------------------------------------------------- one job at a time
 
@@ -488,14 +515,18 @@ class MainWindow(QMainWindow):
     def _go_next(self):
         step = self.NEXT_STEP.get(self.tabs.currentIndex())
         if step:
-            self.tabs.setCurrentIndex(step[2])
+            i = step[2]
+            while i < self.tabs.count() - 1 and not self.tabs.isTabEnabled(i):    # results only: past pages that are off
+                i += 1
+            self.tabs.setCurrentIndex(i)
 
     def _thread_done(self):
         self.job_thread.deleteLater()
         self.job_thread = None
         self.worker = None
-        self.act_rebuild.setEnabled(self.project is not None)
-        self.act_folders.setEnabled(self.project is not None)
+        live = self.project is not None and not getattr(self.project, "results_only", False)
+        self.act_rebuild.setEnabled(live)
+        self.act_folders.setEnabled(live)
         self.act_open.setEnabled(True)
         self.prepare_page._validate()
         self.pick_page._buttons()
@@ -540,7 +571,7 @@ class MainWindow(QMainWindow):
             return
         worker = workers.InventoryWorker(self.project.data_dir, self.project.dir,
                                          self.project.skip_folders, self.project.skip_prefixed,
-                                         rebuild)
+                                         rebuild, saved_only=bool(getattr(self.project, "results_only", False)))
         worker.progress.connect(self._on_progress)
         worker.status.connect(self.progress_text.setText)
         self.progress.setRange(0, 0)

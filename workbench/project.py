@@ -56,10 +56,26 @@ def suggested_output_for(data_dir):
     return data_dir.parent / f"{data_dir.name}_analysis"
 
 
+def data_folder_problem(data_dir, out_dir):
+    """Why a folder cannot be a project's data folder given its results folder (the same folder, or one inside the
+    other); empty when it can be."""
+    data_dir, out_dir = Path(data_dir).resolve(), Path(out_dir).resolve()
+    if data_dir == out_dir:
+        return "it is the results folder itself"
+    if out_dir in data_dir.parents:
+        return "it is inside the results folder"
+    if data_dir in out_dir.parents:
+        return "the results folder is inside it"
+    return ""
+
+
 def check_output_folder(data_dir, out_dir):
     """Problems with a results folder, in words; empty when it can be used."""
     data_dir, out_dir = Path(data_dir).resolve(), Path(out_dir).resolve()
-    if out_dir == data_dir or data_dir in out_dir.parents:
+    if out_dir == data_dir:
+        return (f"The data folder and the results folder are the same folder ({out_dir}). For a project opened before, "
+                "its record of the data folder is wrong: open it from Recent projects on the start page to repair it.")
+    if data_dir in out_dir.parents:
         return "The results folder cannot be inside the data folder: nothing is ever written there."
     pj = out_dir / "project.json"
     if pj.exists():
@@ -103,9 +119,12 @@ class Project:
     # -------------------------------------------------------------- files
 
     @classmethod
-    def open(cls, data_dir, out_dir=None):
+    def open(cls, data_dir, out_dir=None, results_only=False):
+        """results_only: the data folder is not here (another computer, a drive not connected). The project opens from
+        its results folder; pages that read the waveforms are off until the data folder is chosen."""
         p = cls(data_dir, out_dir)
-        if out_dir:
+        p.results_only = bool(results_only)
+        if out_dir and not p.results_only:
             problem = check_output_folder(p.data_dir, p.dir)
             if problem:
                 raise ValueError(problem)
@@ -130,8 +149,8 @@ class Project:
         return p
 
     def reachable(self):
-        """Both folders still there (an external drive can be unplugged mid-session)."""
-        return self.dir.is_dir() and self.data_dir.is_dir()
+        """Both folders still there (an external drive can be unplugged mid-session); results only: the results folder."""
+        return self.dir.is_dir() and (getattr(self, "results_only", False) or self.data_dir.is_dir())
 
     def save(self):
         """Write project.json. Returns False, without raising, when the results folder cannot be

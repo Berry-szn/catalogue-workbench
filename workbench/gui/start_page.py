@@ -289,6 +289,7 @@ class StartPage(QWidget):
                                  f"{tr('results:')} {out}"
                                  + ("" if here else "\n    " + tr("(results folder not found: drive not connected?)")))
             it.setData(Qt.UserRole, str(out))
+            it.setData(Qt.UserRole + 1, str(r.get("data", "")))      # the data folder last used: can repair a record
             if not here:
                 it.setForeground(Qt.gray)
             self.recent.addItem(it)
@@ -296,31 +297,101 @@ class StartPage(QWidget):
     def open_recent(self, item):
         if item is None:
             return
-        self.open_results_folder(item.data(Qt.UserRole))
+        self.open_results_folder(item.data(Qt.UserRole), remembered=item.data(Qt.UserRole + 1))
 
     def choose_existing(self):
         folder = QFileDialog.getExistingDirectory(self, "A results folder (it holds project.json)", str(Path.home()))
         if folder:
             self.open_results_folder(folder)
 
-    def open_results_folder(self, out):
+    @staticmethod
+    def _has_mseed(folder, limit=5000):
+        """MiniSEED files in the folder or its subfolders (looking at up to limit entries)."""
+        n = 0
+        for root, _dirs, files in os.walk(folder):
+            for f in files:
+                n += 1
+                if Path(f).suffix.lower() in MSEED_SUFFIXES:
+                    return True
+                if n >= limit:
+                    return False
+        return False
+
+    def _save_data_folder(self, out, data):
+        pj = Path(out) / "project.json"
+        saved = json.loads(pj.read_text(encoding="utf-8"))
+        saved["data_folder"] = str(Path(data).resolve())
+        pj.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+
+    def _choose_data_folder(self, out):
+        """Where the MiniSEED files are now: never the results folder (or a folder inside or around it), and a folder
+        without MiniSEED files only when confirmed. None when cancelled."""
+        from ..i18n import tr
+        from ..project import data_folder_problem
+        while True:
+            folder = QFileDialog.getExistingDirectory(self, tr("Where the MiniSEED files are now"), str(Path.home()))
+            if not folder:
+                return None
+            why = data_folder_problem(folder, out)
+            if why:
+                QMessageBox.warning(self, tr("Not the data folder"),
+                                    tr(f"{folder} cannot be this project's data folder: {why}. Choose the folder that "
+                                       "holds the MiniSEED files."))
+                continue
+            if not self._has_mseed(folder) and QMessageBox.question(
+                    self, tr("No MiniSEED files"), tr(f"No MiniSEED files were found in {folder}. Use it anyway?"),
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                continue
+            return Path(folder)
+
+    def open_results_folder(self, out, remembered=None):
+        from ..i18n import tr
+        from ..project import data_folder_problem
         try:
             data = project_data_folder(out)
         except Exception as exc:
             QMessageBox.warning(self, "Not a project", str(exc))
             return
+        why = data_folder_problem(data, out)
+        if why:                                   # a record saved by mistake: repair it, never refuse for ever
+            hint = remembered or next((r.get("data") for r in recent_projects() if Path(r.get("out", "")) == Path(out)), None)
+            if hint and Path(hint).is_dir() and not data_folder_problem(hint, out):
+                if QMessageBox.question(self, tr("Repair this project"), tr(
+                        f"This project's record names {data} as its data folder, but {why}, so it was saved by mistake "
+                        f"(perhaps when the data drive was not connected). Recent projects remembers the data in {hint}. "
+                        "Use that and correct the record?"), QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) != QMessageBox.Yes:
+                    return
+                data = Path(hint)
+            else:
+                QMessageBox.information(self, tr("Repair this project"), tr(
+                    f"This project's record names {data} as its data folder, but {why}, so it was saved by mistake. "
+                    "Choose the folder that holds the MiniSEED files."))
+                chosen = self._choose_data_folder(out)
+                if chosen is None:
+                    return
+                data = chosen
+            self._save_data_folder(out, data)
         if not data.is_dir():
-            QMessageBox.information(self, "Data folder not found",
-                                    f"This project's data was in {data}, which cannot be found now; a drive may "
-                                    f"not be connected. Connect it, or choose where the data is now.")
-            folder = QFileDialog.getExistingDirectory(self, "Where the MiniSEED files are now", str(Path.home()))
-            if not folder:
+            from ..i18n import tr                 # a box built by hand: its texts are translated here
+            box = QMessageBox(QMessageBox.Information, tr("Data folder not found"),
+                              tr(f"This project's data was in {data}, which cannot be found now; a drive may not be "
+                                 "connected, or the data is on another computer.\n\nChoose where the data is now, or open "
+                                 "the results only: events, agreement, catalogue and location can be seen without the data; "
+                                 "preparing, picking and waveforms need it."), parent=self)
+            choose = box.addButton(tr("Choose the data folder..."), QMessageBox.AcceptRole)
+            only = box.addButton(tr("Open the results only"), QMessageBox.ActionRole)
+            box.addButton(QMessageBox.Cancel)
+            box.exec()
+            if box.clickedButton() is only:
+                self.main.open_folder(str(data), out=str(out), results_only=True)
                 return
-            data = Path(folder)
-            pj = Path(out) / "project.json"
-            saved = json.loads(pj.read_text(encoding="utf-8"))
-            saved["data_folder"] = str(data.resolve())
-            pj.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+            if box.clickedButton() is not choose:
+                return
+            chosen = self._choose_data_folder(out)       # checked: never the results folder itself
+            if chosen is None:
+                return
+            data = chosen
+            self._save_data_folder(out, data)
         self.main.open_folder(str(data), out=str(out))
 
     def remove_recent(self):

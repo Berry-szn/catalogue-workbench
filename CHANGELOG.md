@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.20
+
+- A project whose project.json named its own results folder as the data folder could not be opened at all ("The
+  results folder cannot be inside the data folder"), even with the data drive connected. Such a record was saved when
+  the data drive was not connected and the results folder was chosen as "where the MiniSEED files are now". Opening
+  it now offers the data folder Recent projects remembers and corrects the record, or asks for the data folder.
+- Choosing where the data is now is checked: never the results folder or a folder inside or around it, and a folder
+  without MiniSEED files only when confirmed.
+- The message for a data folder that is the results folder says what is wrong and how to repair it. Russian texts.
+
+## 1.0.19
+
+- Results without the data folder. A results folder whose data folder cannot be found (another computer, a drive not
+  connected) can now be opened with "Open the results only": Events, Agreement, Catalogue and Location work from the
+  results folder, the station list comes from the inventory saved there, and Prepare, Pick and Waveforms are off with
+  the reason. project.json keeps the data folder, so opening the project with its data later turns them on again.
+  Before, the project could not be opened at all without choosing a data folder.
+- Russian texts for the new messages.
+
 ## 1.0.18
 
 - One rule for high quality. The results table's high-quality subset (the _HQ rows, and 03_events/*_HQ files) now

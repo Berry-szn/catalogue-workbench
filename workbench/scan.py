@@ -234,6 +234,19 @@ def load_inventory(paths):
         return None, None, None
 
 
+def saved_inventory_result(workbench_dir):
+    """The inventory as last saved in the results folder, in the form build_inventory returns, for opening a project
+    without its data folder (results only). Raises ValueError when no usable inventory was saved."""
+    inv, bad, meta = load_inventory(Paths(workbench_dir))
+    if inv is None:
+        raise ValueError("No saved list of the data files in this results folder; the data folder is needed once.")
+    return {"inventory": inv, "unreadable": bad, "documents": [], "skipped_folders": [], "walk_errors": [],
+            "complete": True, "stopped": False, "files_listed": int(inv["path"].nunique()) if len(inv) else 0,
+            "files_read": 0, "headers_read": meta.get("headers_read", 0), "read_by": meta.get("read_by", {}),
+            "files_reused": int(inv["path"].nunique()) if len(inv) else 0, "full_reads": 0, "listing_s": 0.0,
+            "reading_s": 0.0, "saved_copy": True}
+
+
 def save_inventory(paths, inv, bad, meta):
     paths.root.mkdir(parents=True, exist_ok=True)
     inv.to_csv(paths.inventory, index=False)

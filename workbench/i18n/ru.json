@@ -510,7 +510,13 @@
 "Tick at least two runs.": "Отметьте хотя бы два запуска.",
 "The new run is ready.": "Новый запуск готов.",
 "This run is still being counted; try again in a moment.": "Этот запуск ещё подсчитывается; попробуйте через минуту.",
-"A new run with only the picks at or above the new thresholds; this run stays as it is. A threshold can only go up: picks below the one used were never kept.": "Новый запуск только с пиками не ниже новых порогов; этот запуск остаётся как есть. Порог можно только поднять: пики ниже использованного не сохранялись."
+"A new run with only the picks at or above the new thresholds; this run stays as it is. A threshold can only go up: picks below the one used were never kept.": "Новый запуск только с пиками не ниже новых порогов; этот запуск остаётся как есть. Порог можно только поднять: пики ниже использованного не сохранялись.",
+"Open the results only": "Открыть только результаты",
+"Choose the data folder...": "Выбрать папку с данными...",
+"Repair this project": "Исправить проект",
+"Not the data folder": "Это не папка с данными",
+"No MiniSEED files": "Нет файлов MiniSEED",
+"Where the MiniSEED files are now": "Где сейчас файлы MiniSEED"
 },
 "patterns": [
 [
@@ -556,6 +562,62 @@
 [
 "(\\d+)  Location",
 "{0}  Локализация"
+],
+[
+"This\\ project's\\ data\\ was\\ in\\ (.+?),\\ which\\ cannot\\ be\\ found\\ now;\\ a\\ drive\\ may\\ not\\ be\\ connected,\\ or\\ the\\ data\\ is\\ on\\ another\\ computer\\.\\\n\\\nChoose\\ where\\ the\\ data\\ is\\ now,\\ or\\ open\\ the\\ results\\ only:\\ events,\\ agreement,\\ catalogue\\ and\\ location\\ can\\ be\\ seen\\ without\\ the\\ data;\\ preparing,\\ picking\\ and\\ waveforms\\ need\\ it\\.",
+"Данные этого проекта находились в {0}, сейчас эта папка не найдена: возможно, диск не подключён или данные на другом компьютере.\n\nУкажите, где данные сейчас, или откройте только результаты: события, согласие, каталог и локализацию можно смотреть без данных; для подготовки, пикировки и сейсмограмм данные нужны."
+],
+[
+"Results\\ only:\\ the\\ data\\ folder\\ \\((.+?)\\)\\ is\\ not\\ on\\ this\\ computer\\.\\ Events,\\ Agreement,\\ Catalogue\\ and\\ Location\\ work\\ from\\ the\\ results\\ folder;\\ Prepare,\\ Pick\\ and\\ Waveforms\\ need\\ the\\ data\\ folder\\.",
+"Только результаты: папки с данными ({0}) нет на этом компьютере. События, Согласие, Каталог и Локализация работают по папке результатов; для Подготовки, Пикировки и Сейсмограмм нужна папка с данными."
+],
+[
+"Off:\\ this\\ page\\ reads\\ the\\ waveforms,\\ and\\ the\\ data\\ folder\\ (.+?)\\ is\\ not\\ here\\.\\ Open\\ the\\ project\\ again\\ with\\ its\\ data\\ folder\\ to\\ use\\ it\\.",
+"Недоступно: эта страница читает сейсмограммы, а папки с данными {0} здесь нет. Откройте проект снова вместе с папкой с данными, чтобы пользоваться ею."
+],
+[
+"(.+?)\\ cannot\\ be\\ this\\ project's\\ data\\ folder:\\ it\\ is\\ the\\ results\\ folder\\ itself\\.\\ Choose\\ the\\ folder\\ that\\ holds\\ the\\ MiniSEED\\ files\\.",
+"{0} не может быть папкой с данными этого проекта: это сама папка результатов. Выберите папку с файлами MiniSEED."
+],
+[
+"This\\ project's\\ record\\ names\\ (.+?)\\ as\\ its\\ data\\ folder,\\ but\\ it\\ is\\ the\\ results\\ folder\\ itself,\\ so\\ it\\ was\\ saved\\ by\\ mistake\\ \\(perhaps\\ when\\ the\\ data\\ drive\\ was\\ not\\ connected\\)\\.\\ Recent\\ projects\\ remembers\\ the\\ data\\ in\\ (.+?)\\.\\ Use\\ that\\ and\\ correct\\ the\\ record\\?",
+"В записи этого проекта папкой с данными указана {0}, но это сама папка результатов, значит, она сохранена по ошибке (возможно, когда диск с данными не был подключён). В списке недавних проектов данные указаны в {1}. Использовать её и исправить запись?"
+],
+[
+"This\\ project's\\ record\\ names\\ (.+?)\\ as\\ its\\ data\\ folder,\\ but\\ it\\ is\\ the\\ results\\ folder\\ itself,\\ so\\ it\\ was\\ saved\\ by\\ mistake\\.\\ Choose\\ the\\ folder\\ that\\ holds\\ the\\ MiniSEED\\ files\\.",
+"В записи этого проекта папкой с данными указана {0}, но это сама папка результатов, значит, она сохранена по ошибке. Выберите папку с файлами MiniSEED."
+],
+[
+"(.+?)\\ cannot\\ be\\ this\\ project's\\ data\\ folder:\\ it\\ is\\ inside\\ the\\ results\\ folder\\.\\ Choose\\ the\\ folder\\ that\\ holds\\ the\\ MiniSEED\\ files\\.",
+"{0} не может быть папкой с данными этого проекта: она находится внутри папки результатов. Выберите папку с файлами MiniSEED."
+],
+[
+"This\\ project's\\ record\\ names\\ (.+?)\\ as\\ its\\ data\\ folder,\\ but\\ it\\ is\\ inside\\ the\\ results\\ folder,\\ so\\ it\\ was\\ saved\\ by\\ mistake\\ \\(perhaps\\ when\\ the\\ data\\ drive\\ was\\ not\\ connected\\)\\.\\ Recent\\ projects\\ remembers\\ the\\ data\\ in\\ (.+?)\\.\\ Use\\ that\\ and\\ correct\\ the\\ record\\?",
+"В записи этого проекта папкой с данными указана {0}, но она находится внутри папки результатов, значит, она сохранена по ошибке (возможно, когда диск с данными не был подключён). В списке недавних проектов данные указаны в {1}. Использовать её и исправить запись?"
+],
+[
+"This\\ project's\\ record\\ names\\ (.+?)\\ as\\ its\\ data\\ folder,\\ but\\ it\\ is\\ inside\\ the\\ results\\ folder,\\ so\\ it\\ was\\ saved\\ by\\ mistake\\.\\ Choose\\ the\\ folder\\ that\\ holds\\ the\\ MiniSEED\\ files\\.",
+"В записи этого проекта папкой с данными указана {0}, но она находится внутри папки результатов, значит, она сохранена по ошибке. Выберите папку с файлами MiniSEED."
+],
+[
+"(.+?)\\ cannot\\ be\\ this\\ project's\\ data\\ folder:\\ the\\ results\\ folder\\ is\\ inside\\ it\\.\\ Choose\\ the\\ folder\\ that\\ holds\\ the\\ MiniSEED\\ files\\.",
+"{0} не может быть папкой с данными этого проекта: папка результатов находится внутри неё. Выберите папку с файлами MiniSEED."
+],
+[
+"This\\ project's\\ record\\ names\\ (.+?)\\ as\\ its\\ data\\ folder,\\ but\\ the\\ results\\ folder\\ is\\ inside\\ it,\\ so\\ it\\ was\\ saved\\ by\\ mistake\\ \\(perhaps\\ when\\ the\\ data\\ drive\\ was\\ not\\ connected\\)\\.\\ Recent\\ projects\\ remembers\\ the\\ data\\ in\\ (.+?)\\.\\ Use\\ that\\ and\\ correct\\ the\\ record\\?",
+"В записи этого проекта папкой с данными указана {0}, но папка результатов находится внутри неё, значит, она сохранена по ошибке (возможно, когда диск с данными не был подключён). В списке недавних проектов данные указаны в {1}. Использовать её и исправить запись?"
+],
+[
+"This\\ project's\\ record\\ names\\ (.+?)\\ as\\ its\\ data\\ folder,\\ but\\ the\\ results\\ folder\\ is\\ inside\\ it,\\ so\\ it\\ was\\ saved\\ by\\ mistake\\.\\ Choose\\ the\\ folder\\ that\\ holds\\ the\\ MiniSEED\\ files\\.",
+"В записи этого проекта папкой с данными указана {0}, но папка результатов находится внутри неё, значит, она сохранена по ошибке. Выберите папку с файлами MiniSEED."
+],
+[
+"No\\ MiniSEED\\ files\\ were\\ found\\ in\\ (.+?)\\.\\ Use\\ it\\ anyway\\?",
+"В папке {0} не найдено файлов MiniSEED. Всё равно использовать её?"
+],
+[
+"The\\ data\\ folder\\ and\\ the\\ results\\ folder\\ are\\ the\\ same\\ folder\\ \\((.+?)\\)\\.\\ For\\ a\\ project\\ opened\\ before,\\ its\\ record\\ of\\ the\\ data\\ folder\\ is\\ wrong:\\ open\\ it\\ from\\ Recent\\ projects\\ on\\ the\\ start\\ page\\ to\\ repair\\ it\\.",
+"Папка с данными и папка результатов совпадают ({0}). Если проект уже открывался, его запись о папке с данными неверна: откройте его из списка недавних проектов на начальной странице, чтобы исправить."
 ]
 ]
 }
