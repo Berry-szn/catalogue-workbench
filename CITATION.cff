@@ -1,18 +1,15 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite it as below."
+message: "If you use this software, please cite the release you used, as below."
 title: "Catalogue Workbench"
-version: "1.0.18"
+version: "1.0.20"
+date-released: "2026-11-11"
 license: GPL-3.0-or-later
+repository-code: "https://github.com/Berry-szn/catalogue-workbench"
 authors:
   - family-names: "Agbelusi"
     given-names: "Akinrinsola Joshua"
     email: "Akinrinsola.Agbelusi@skoltech.ru"
-    # affiliation: "TO FILL IN"
-    # orcid: "https://orcid.org/0000-0000-0000-0000"
-# Add co-authors here.
-# repository-code: "https://github.com/OWNER/catalogue-workbench"
-# doi: "10.5281/zenodo.TO-FILL-IN"
-# date-released: "YYYY-MM-DD"
+    affiliation: "Skolkovo Institute of Science and Technology"
 keywords:
   - seismology
   - earthquake catalogue

@@ -5,7 +5,8 @@ workbench groups them into earthquakes using limits derived from your own statio
 checks the result, measures it against manual picks, and writes catalogues for READ_autopick, LOTOS and other tools.
 Built for local and volcanic networks, and kept free of numbers tuned to any one network.
 
-Version 1.0.18. Licence: GPL-3.0-or-later.
+Licence: GPL-3.0-or-later. Each release, with its Windows app, is listed under Releases on GitHub and archived on
+Zenodo with its own DOI.
 
 ## What it does
 
@@ -60,10 +61,12 @@ SeisBench; **Signal-to-noise** per pick; **Event types (VT/LP)** from the freque
 the files; later starts are quicker. The first use of each picker downloads its weights, which needs internet; for a
 computer without internet, see Help > Picker weights.
 
-**With pip** (Python 3.10 or later):
+**With pip** (Python 3.10 or later), from this repository; the package is not on PyPI:
 
-    pip install "catalogue-workbench[all]"          # window, pickers and locator
-    pip install catalogue-workbench                 # engine and command line only
+    pip install "catalogue-workbench[all] @ git+https://github.com/Berry-szn/catalogue-workbench.git"   # window, pickers and locator
+    pip install "catalogue-workbench @ git+https://github.com/Berry-szn/catalogue-workbench.git"        # engine and command line only
+
+To install a particular release, add its tag at the end, for example `...catalogue-workbench.git@v1.0.20`.
 
 ## Quick start
 
@@ -95,7 +98,9 @@ single stations; volcanic event types; further locators (GaMMA, NonLinLoc, HypoD
 
 ## Citation
 
-See `CITATION.cff`. Please cite the software and the pickers you use (the SeisBench models cite their own papers).
+Cite the release you used: `CITATION.cff` gives the citation (GitHub shows it under "Cite this repository"), and
+each release has its own DOI on Zenodo. Please also cite the pickers you use (the SeisBench models cite their own
+papers).
 
 ## Licence
 
