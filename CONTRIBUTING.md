@@ -19,4 +19,6 @@ what you expected, and the `logs` folder of the results folder if there is an er
     pyflakes workbench tests
     pytest
 
+The NonLinLoc test runs only when NonLinLoc is installed: put `NLLoc`, `Vel2Grid` and `Grid2Time` on the PATH, or set the environment variable `NONLINLOC_BIN` to the folder that holds them. Otherwise it is skipped.
+
 On a computer without a screen, set `QT_QPA_PLATFORM=offscreen`.

@@ -151,23 +151,31 @@ def test_pyocto_is_given_raw_picks_only(tmp_path):
 
 
 def test_the_nonlinloc_files_locate_synthetic_events_correctly(tmp_path):
-    """1.0.9: the control files (model, stations, grids) run with the real NonLinLoc and find the true positions."""
+    """1.0.9: the control files (model, stations, grids) run with the real NonLinLoc and find the true positions.
+
+    NonLinLoc is found on the PATH, or in the folder named by the environment variable NONLINLOC_BIN
+    (the folder holding Vel2Grid, Grid2Time and NLLoc). Without it, or without sh, the test is skipped."""
     import glob
     import os
     import re
     import shutil
     import subprocess
+    import pytest
+    nll = os.environ.get("NONLINLOC_BIN", "").strip()
+    if nll:
+        if not any(os.path.exists(os.path.join(nll, n)) for n in ("NLLoc", "NLLoc.exe")):
+            pytest.skip(f"NONLINLOC_BIN is set, but NLLoc is not in {nll}")
+    elif not shutil.which("NLLoc"):
+        pytest.skip("NonLinLoc is not installed: put NLLoc on the PATH or set NONLINLOC_BIN to its folder")
+    if not shutil.which("sh"):
+        pytest.skip("the NonLinLoc run script needs sh, which is not available here")
     import numpy as np
     import pandas as pd
-    import pytest
     from test_pipeline import _ring
     from workbench import synthetic as SY
     from workbench.associate import coords_from
     from workbench.derive import REFERENCE
     from workbench.exports import nonlinloc_control
-    nll = "/home/claude/nll/src/bin"
-    if not (shutil.which("NLLoc") or os.path.exists(os.path.join(nll, "NLLoc"))):
-        pytest.skip("NonLinLoc is not installed here")
     co = coords_from(_ring(30.0, 8))
     picks, truth = SY.generate(co, REFERENCE, SY.SyntheticSpec(days=0.3, events_per_day=20, e_p=0, e_sp=0, detect_p=1,
                                                                detect_s=1, noise_per_station_day=0, seed=5,
@@ -185,7 +193,7 @@ def test_the_nonlinloc_files_locate_synthetic_events_correctly(tmp_path):
         assert (tmp_path / f).exists(), f
     text = (tmp_path / "nlloc_control_P.in").read_text()
     assert text.count("GTSRCE") == 8 and "LAYER" in text and "GTFILES ./model/layer ./time/layer P" in text
-    env = dict(os.environ, PATH=nll + os.pathsep + os.environ.get("PATH", ""))
+    env = dict(os.environ, PATH=(nll + os.pathsep if nll else "") + os.environ.get("PATH", ""))
     r = subprocess.run(["sh", str(tmp_path / "run_nonlinloc.sh")], env=env, capture_output=True, text=True, timeout=200)
     assert r.returncode == 0, r.stderr[-500:]
     found = []
