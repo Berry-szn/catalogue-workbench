@@ -5,6 +5,14 @@ version: "1.0.20"
 date-released: "2026-11-11"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/Berry-szn/catalogue-workbench"
+doi: "10.5281/zenodo.24956027"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.24956027"
+    description: "Release v1.0.20"
+  - type: doi
+    value: "10.5281/zenodo.24956026"
+    description: "All versions"
 authors:
   - family-names: "Agbelusi"
     given-names: "Akinrinsola Joshua"

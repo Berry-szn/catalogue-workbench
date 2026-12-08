@@ -1,5 +1,7 @@
 # Catalogue Workbench
 
+[![DOI](https://zenodo.org/badge/github/1487616829.svg)](https://doi.org/10.5281/zenodo.24956026)
+
 From a folder of raw MiniSEED to a checked earthquake catalogue. Machine-learning pickers find the arrivals; the
 workbench groups them into earthquakes using limits derived from your own station geometry and velocity model,
 checks the result, measures it against manual picks, and writes catalogues for READ_autopick, LOTOS and other tools.
@@ -99,7 +101,8 @@ single stations; volcanic event types; further locators (GaMMA, NonLinLoc, HypoD
 ## Citation
 
 Cite the release you used: `CITATION.cff` gives the citation (GitHub shows it under "Cite this repository"), and
-each release has its own DOI on Zenodo. Please also cite the pickers you use (the SeisBench models cite their own
+each release has its own DOI on Zenodo (release v1.0.20: https://doi.org/10.5281/zenodo.24956027; all
+versions: https://doi.org/10.5281/zenodo.24956026). Please also cite the pickers you use (the SeisBench models cite their own
 papers).
 
 ## Licence
